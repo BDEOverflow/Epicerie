@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/joho/godotenv"
+)
+
+type product struct {
+	priceCents int
+}
+
+var catalog = map[string]product{
+	"kinder-bueno-white":     {priceCents: 100},
+	"madeleine":              {priceCents: 100},
+	"haribo":                 {priceCents: 100},
+	"m-and-ms":               {priceCents: 100},
+	"coca-cola":              {priceCents: 100},
+	"oasis-tropical":         {priceCents: 100},
+	"fuze-tea":               {priceCents: 100},
+	"lipton-watermelon-mint": {priceCents: 100},
+	"red-bull":               {priceCents: 150},
+	"red-bull-ice":           {priceCents: 150},
+	"red-bull-coco-acai":     {priceCents: 150},
+}
+
+type checkoutItem struct {
+	ProductID string `json:"product_id"`
+	Quantity  int    `json:"quantity"`
+}
+
+type checkoutRequest struct {
+	Name          string         `json:"name"`
+	Room          string         `json:"room"`
+	PaymentMethod string         `json:"payment_method"`
+	Items         []checkoutItem `json:"items"`
+}
+
+type paymentLinkRequest struct {
+	AmountCents int
+	Currency    string
+	Description string
+}
+
+type paymentLinkProvider interface {
+	CreatePaymentLink(context.Context, paymentLinkRequest) (string, error)
+}
+
+type checkoutServer struct {
+	paymentProvider paymentLinkProvider
+}
+
+type checkoutResponse struct {
+	Status     string `json:"status"`
+	TotalCents int    `json:"total_cents"`
+	PaymentURL string `json:"payment_url,omitempty"`
+}
+
+func main() {
+	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
+		log.Fatalf("load local environment: %v", err)
+	}
+
+	paymentProvider, err := newSumUpProviderFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &checkoutServer{paymentProvider: paymentProvider}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthHandler)
+	mux.HandleFunc("/api/checkout", server.handleCheckout)
+
+	address := os.Getenv("LISTEN_ADDR")
+	if address == "" {
+		address = "127.0.0.1:8080"
+	}
+
+	httpServer := &http.Server{
+		Addr:              address,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	log.Printf("checkout API listening on %s", address)
+	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, "Méthode non autorisée.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, "Méthode non autorisée.")
+		return
+	}
+
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "Le format JSON est requis.")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var request checkoutRequest
+	if err := decoder.Decode(&request); err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			writeError(w, http.StatusRequestEntityTooLarge, "La requête est trop volumineuse.")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "La requête est invalide.")
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "La requête doit contenir un seul objet JSON.")
+		return
+	}
+
+	request.Name = strings.TrimSpace(request.Name)
+	request.Room = strings.TrimSpace(request.Room)
+	if err := validateBuyer(request.Name, request.Room); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	total, err := calculateTotal(request.Items)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if request.PaymentMethod == "online" {
+		if s.paymentProvider == nil {
+			writeError(w, http.StatusServiceUnavailable, "Le paiement en ligne SumUp n’est pas encore configuré.")
+			return
+		}
+		paymentURL, err := s.paymentProvider.CreatePaymentLink(r.Context(), paymentLinkRequest{
+			AmountCents: total,
+			Currency:    "EUR",
+			Description: "Commande snacks et boissons",
+		})
+		if err != nil {
+			log.Printf("SumUp checkout creation failed: %v", err)
+			writeError(w, http.StatusBadGateway, "Impossible de créer le lien de paiement.")
+			return
+		}
+		parsedURL, err := url.ParseRequestURI(paymentURL)
+		if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" || parsedURL.User != nil {
+			writeError(w, http.StatusBadGateway, "Le fournisseur a renvoyé un lien de paiement invalide.")
+			return
+		}
+		writeJSON(w, http.StatusOK, checkoutResponse{
+			Status:     "payment_pending",
+			TotalCents: total,
+			PaymentURL: paymentURL,
+		})
+		return
+	}
+
+	if request.PaymentMethod != "cash" {
+		writeError(w, http.StatusBadRequest, "Le mode de paiement est invalide.")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, checkoutResponse{
+		Status:     "accepted",
+		TotalCents: total,
+	})
+}
+
+func validateBuyer(name, room string) error {
+	if utf8.RuneCountInString(name) < 2 || utf8.RuneCountInString(name) > 80 || !validName(name) {
+		return errors.New("Indique un nom valide (2 à 80 caractères).")
+	}
+	if room == "" || utf8.RuneCountInString(room) > 40 || strings.IndexFunc(room, unicode.IsControl) != -1 {
+		return errors.New("Indique une salle valide (40 caractères maximum).")
+	}
+	return nil
+}
+
+func validName(name string) bool {
+	for _, character := range name {
+		if !unicode.IsControl(character) && (unicode.IsLetter(character) || unicode.IsMark(character) || unicode.IsSpace(character)) {
+			continue
+		}
+		switch character {
+		case '\'', '’', '-', '.':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func calculateTotal(items []checkoutItem) (int, error) {
+	if len(items) == 0 || len(items) > len(catalog) {
+		return 0, errors.New("Le panier est vide ou invalide.")
+	}
+
+	seen := make(map[string]struct{}, len(items))
+	total := 0
+	for _, item := range items {
+		product, exists := catalog[item.ProductID]
+		if !exists {
+			return 0, errors.New("Un article du panier n’existe pas.")
+		}
+		if _, duplicate := seen[item.ProductID]; duplicate {
+			return 0, errors.New("Un article apparaît plusieurs fois dans le panier.")
+		}
+		if item.Quantity < 1 || item.Quantity > 20 {
+			return 0, errors.New("La quantité d’un article doit être comprise entre 1 et 20.")
+		}
+		seen[item.ProductID] = struct{}{}
+		total += product.priceCents * item.Quantity
+	}
+	return total, nil
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, struct {
+		Error string `json:"error"`
+	}{Error: message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("failed to encode API response: %v", err)
+	}
+}

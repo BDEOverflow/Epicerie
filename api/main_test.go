@@ -1,0 +1,149 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCheckoutUsesCatalogPrices(t *testing.T) {
+	server := &checkoutServer{}
+	request := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":2},{"product_id":"madeleine","quantity":1}]}`
+	response := sendCheckout(t, server, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
+	}
+	var result checkoutResponse
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result.TotalCents != 400 {
+		t.Fatalf("total = %d, want 400 cents", result.TotalCents)
+	}
+	if result.Status != "accepted" {
+		t.Fatalf("status = %q, want accepted", result.Status)
+	}
+}
+
+func TestCheckoutAcceptsUpdatedMenuProducts(t *testing.T) {
+	total, err := calculateTotal([]checkoutItem{
+		{ProductID: "oasis-tropical", Quantity: 1},
+		{ProductID: "red-bull-ice", Quantity: 1},
+		{ProductID: "red-bull-coco-acai", Quantity: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 400 {
+		t.Fatalf("total = %d, want 400 cents", total)
+	}
+}
+
+func TestCheckoutRejectsUnknownProductsAndInvalidQuantities(t *testing.T) {
+	tests := []struct {
+		name string
+		item string
+	}{
+		{name: "unknown product", item: `{"product_id":"unknown","quantity":1}`},
+		{name: "zero quantity", item: `{"product_id":"red-bull","quantity":0}`},
+		{name: "quantity over limit", item: `{"product_id":"red-bull","quantity":21}`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := &checkoutServer{}
+			body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[` + test.item + `]}`
+			response := sendCheckout(t, server, body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
+func TestCheckoutRejectsDuplicateLines(t *testing.T) {
+	server := &checkoutServer{}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1},{"product_id":"red-bull","quantity":1}]}`
+	response := sendCheckout(t, server, body)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+func TestOnlineCheckoutRequiresPaymentProvider(t *testing.T) {
+	server := &checkoutServer{}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":1}]}`
+	response := sendCheckout(t, server, body)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusServiceUnavailable)
+	}
+}
+
+func TestOnlineCheckoutPassesOnlyAmountToPaymentProvider(t *testing.T) {
+	provider := &testPaymentProvider{paymentURL: "https://pay.example/checkout"}
+	server := &checkoutServer{paymentProvider: provider}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":2}]}`
+	response := sendCheckout(t, server, body)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
+	}
+	if provider.request.AmountCents != 300 || provider.request.Currency != "EUR" {
+		t.Fatalf("provider request = %+v, want 300 EUR cents", provider.request)
+	}
+	if strings.Contains(response.Body.String(), "Camille") || strings.Contains(response.Body.String(), "B204") {
+		t.Fatal("checkout response must not expose customer details")
+	}
+}
+
+func TestOnlineCheckoutRejectsNonHTTPSPaymentURL(t *testing.T) {
+	server := &checkoutServer{
+		paymentProvider: &testPaymentProvider{paymentURL: "http://pay.example/checkout"},
+	}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":1}]}`
+	response := sendCheckout(t, server, body)
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadGateway)
+	}
+}
+
+func TestCheckoutRejectsUnexpectedJSONFields(t *testing.T) {
+	server := &checkoutServer{}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1}],"total_cents":1}`
+	response := sendCheckout(t, server, body)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+func TestCheckoutRejectsControlCharactersInName(t *testing.T) {
+	server := &checkoutServer{}
+	body := `{"name":"Camille\nMartin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1}]}`
+	response := sendCheckout(t, server, body)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+func sendCheckout(t *testing.T, server *checkoutServer, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, "/api/checkout", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	server.handleCheckout(response, request)
+	return response
+}
+
+type testPaymentProvider struct {
+	paymentURL string
+	request    paymentLinkRequest
+}
+
+func (p *testPaymentProvider) CreatePaymentLink(_ context.Context, request paymentLinkRequest) (string, error) {
+	p.request = request
+	return p.paymentURL, nil
+}

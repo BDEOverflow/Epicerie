@@ -1,0 +1,44 @@
+# Architecture and data flow
+
+## Components
+
+- `src/` contains the React + TypeScript interface, menu, basket, and checkout.
+  Vite serves the frontend and proxies `/api` requests to Go.
+- `api/` contains the Go HTTP API. `/healthz` is the health check and
+  `/api/checkout` validates checkout requests.
+- `public/products/` contains local product images used by the menu.
+
+The frontend keeps the basket and checkout fields in memory. There are no
+accounts, database, or persistent orders.
+
+## Price and checkout flow
+
+1. The menu displays prices in `src/catalog.ts`, stored as integer euro cents.
+2. The browser sends product IDs and quantities to `/api/checkout`; it does not
+   submit prices as authoritative values.
+3. Go validates the request and calculates the total from its own catalog in
+   `api/main.go`.
+4. For cash, the API returns the calculated total without storing the order.
+   For online payment, `api/sumup.go` creates a SumUp Hosted Checkout from that
+   same total and returns the hosted URL.
+5. The browser redirects to SumUp. The API key remains on the Go server.
+
+The SumUp API key is an authentication secret. The merchant code identifies the
+merchant but is not itself an authentication secret. For local development,
+these are loaded from `api/.env`; `.env` is ignored by Git. In deployments,
+provide them through the hosting platform's secret environment configuration.
+Never put either value in React code or expose them in API responses.
+
+The checkout sends a generic description and does not send the buyer's name or
+room to SumUp. The app does not persist checkout data or orders. Payment
+completion verification and webhooks are not implemented, so a redirect from
+SumUp must not be treated as confirmation that a payment succeeded.
+
+## Important invariants
+
+- Keep each product ID and `priceCents` identical in `src/catalog.ts` and the
+  Go catalog in `api/main.go`.
+- The Go catalog is authoritative for checkout totals; never trust a price
+  supplied by the browser.
+- Keep credentials server-side and avoid adding order/customer persistence
+  without an explicit product decision.

@@ -1,0 +1,111 @@
+export type MenuCategory = 'snacks' | 'boissons'
+
+export type Product = {
+  id: string
+  name: string
+  priceCents: number
+  category: MenuCategory
+  detail?: string
+  image: string
+  imageAlt: string
+}
+
+export const products: Product[] = [
+  {
+    id: 'kinder-bueno-white',
+    name: 'Kinder Bueno White',
+    priceCents: 100,
+    category: 'snacks',
+    image: '/products/kinder-bueno-white.png',
+    imageAlt: 'Kinder Bueno White',
+  },
+  {
+    id: 'madeleine',
+    name: 'Madeleines',
+    priceCents: 100,
+    category: 'snacks',
+    detail: 'les deux',
+    image: '/products/madeleines.png',
+    imageAlt: 'Deux madeleines dorees',
+  },
+  {
+    id: 'haribo',
+    name: 'Haribo',
+    priceCents: 100,
+    category: 'snacks',
+    detail: 'les deux',
+    image: '/products/haribo.png',
+    imageAlt: 'Bonbons gelifies colores',
+  },
+  {
+    id: 'm-and-ms',
+    name: 'M&Ms',
+    priceCents: 100,
+    category: 'snacks',
+    detail: 'les deux',
+    image: '/products/m-and-ms.png',
+    imageAlt: 'Bonbons M&M’s colores',
+  },
+  {
+    id: 'coca-cola',
+    name: 'Coca-Cola',
+    priceCents: 100,
+    category: 'boissons',
+    image: '/products/coca-cola.png',
+    imageAlt: 'Canette Coca-Cola rouge',
+  },
+  {
+    id: 'oasis-tropical',
+    name: 'Oasis Tropical',
+    priceCents: 100,
+    category: 'boissons',
+    image: '/products/oasis-tropical.png',
+    imageAlt: 'Canette Oasis Tropical',
+  },
+  {
+    id: 'fuze-tea',
+    name: 'Fuze Tea',
+    priceCents: 100,
+    category: 'boissons',
+    image: '/products/fuze-tea.png',
+    imageAlt: 'Canette Fuze Tea peche',
+  },
+  {
+    id: 'lipton-watermelon-mint',
+    name: 'Lipton Pastèque Menthe',
+    priceCents: 100,
+    category: 'boissons',
+    image: '/products/lipton-watermelon-mint.png',
+    imageAlt: 'Canette Lipton pastèque menthe',
+  },
+  {
+    id: 'red-bull',
+    name: 'Red Bull',
+    priceCents: 150,
+    category: 'boissons',
+    image: '/products/red-bull.png',
+    imageAlt: 'Canette Red Bull classique',
+  },
+  {
+    id: 'red-bull-ice',
+    name: 'Red Bull Mûre Givrée & Vanille',
+    priceCents: 150,
+    category: 'boissons',
+    image: '/products/red-bull-ice.png',
+    imageAlt: 'Canette Red Bull Ice Edition mûre givrée et vanille',
+  },
+  {
+    id: 'red-bull-coco-acai',
+    name: 'Red Bull Coco-Açaï',
+    priceCents: 150,
+    category: 'boissons',
+    image: '/products/red-bull-coco-acai.png',
+    imageAlt: 'Canette Red Bull White Edition coco-açaï',
+  },
+]
+
+export const formatPrice = (priceCents: number) =>
+  new Intl.NumberFormat('fr-FR', {
+    style: 'currency',
+    currency: 'EUR',
+  }).format(priceCents / 100)

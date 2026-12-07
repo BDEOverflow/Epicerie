@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestSumUpProviderCreatesHostedCheckout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %q, want POST", r.Method)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-api-key" {
+			t.Errorf("authorization header = %q", r.Header.Get("Authorization"))
+		}
+		if r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("content type = %q", r.Header.Get("Content-Type"))
+		}
+
+		requestBody, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request: %v", err)
+			return
+		}
+		var payload sumUpCreateCheckoutRequest
+		if err := json.Unmarshal(requestBody, &payload); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		if payload.CheckoutReference == "" || len(payload.CheckoutReference) > 64 {
+			t.Errorf("checkout reference = %q", payload.CheckoutReference)
+		}
+		if payload.Amount != 12 || payload.Currency != "EUR" {
+			t.Errorf("amount/currency = %v %q, want 12 EUR", payload.Amount, payload.Currency)
+		}
+		if payload.MerchantCode != "MC123456" || !payload.HostedCheckout.Enabled {
+			t.Errorf("merchant/hosted checkout = %q %v", payload.MerchantCode, payload.HostedCheckout.Enabled)
+		}
+		if payload.Description != "Commande snacks et boissons" {
+			t.Errorf("description = %q", payload.Description)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"hosted_checkout_url":"https://checkout.sumup.com/pay/test-checkout"}`))
+	}))
+	defer server.Close()
+
+	provider := &sumUpProvider{
+		apiKey:       "test-api-key",
+		merchantCode: "MC123456",
+		client:       server.Client(),
+		endpoint:     server.URL,
+	}
+	paymentURL, err := provider.CreatePaymentLink(context.Background(), paymentLinkRequest{
+		AmountCents: 1200,
+		Currency:    "EUR",
+		Description: "Commande snacks et boissons",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paymentURL != "https://checkout.sumup.com/pay/test-checkout" {
+		t.Fatalf("payment URL = %q", paymentURL)
+	}
+}
+
+func TestSumUpProviderRejectsInvalidHostedCheckoutURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"hosted_checkout_url":"https://malicious.example/pay"}`))
+	}))
+	defer server.Close()
+
+	provider := &sumUpProvider{
+		apiKey:       "test-api-key",
+		merchantCode: "MC123456",
+		client:       server.Client(),
+		endpoint:     server.URL,
+	}
+	if _, err := provider.CreatePaymentLink(context.Background(), paymentLinkRequest{
+		AmountCents: 100,
+		Currency:    "EUR",
+	}); err == nil {
+		t.Fatal("expected invalid hosted checkout URL to fail")
+	}
+}
+
+func TestSumUpProviderRejectsFailedAPIResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+	}))
+	defer server.Close()
+
+	provider := &sumUpProvider{
+		apiKey:       "test-api-key",
+		merchantCode: "MC123456",
+		client:       server.Client(),
+		endpoint:     server.URL,
+	}
+	if _, err := provider.CreatePaymentLink(context.Background(), paymentLinkRequest{
+		AmountCents: 100,
+		Currency:    "EUR",
+	}); err == nil {
+		t.Fatal("expected non-201 SumUp response to fail")
+	}
+}
+
+func TestSumUpProviderConfiguration(t *testing.T) {
+	tests := []struct {
+		name        string
+		apiKey      string
+		merchant    string
+		wantEnabled bool
+		wantError   bool
+	}{
+		{name: "unconfigured", wantEnabled: false},
+		{name: "API key missing", merchant: "MC123456", wantError: true},
+		{name: "merchant code missing", apiKey: "test-api-key", wantError: true},
+		{name: "configured", apiKey: "test-api-key", merchant: "MC123456", wantEnabled: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("SUMUP_API_KEY", test.apiKey)
+			t.Setenv("SUMUP_MERCHANT_CODE", test.merchant)
+
+			provider, err := newSumUpProviderFromEnv()
+			if (err != nil) != test.wantError {
+				t.Fatalf("error = %v, wantError %v", err, test.wantError)
+			}
+			if (provider != nil) != test.wantEnabled {
+				t.Fatalf("provider configured = %v, want %v", provider != nil, test.wantEnabled)
+			}
+		})
+	}
+}
