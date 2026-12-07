@@ -1,6 +1,6 @@
-# OVERFLOW
+# Epicerie
 
-OVERFLOW is a small BDE ordering website for snacks and drinks. Visitors can
+Epicerie is a small BDE ordering website for snacks and drinks. Visitors can
 browse the menu, add products to a basket, and check out with cash or a SumUp
 hosted payment page when SumUp is configured.
 
