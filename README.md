@@ -1,17 +1,229 @@
 # Epicerie
 
-Epicerie is a small BDE ordering website for snacks and drinks. Visitors can
-browse the menu, add products to a basket, and check out with cash or a SumUp
-hosted payment page when SumUp is configured.
+Epicerie is a small BDE ordering website for snacks and drinks. The frontend is
+React and TypeScript, the checkout API is Go. There are no accounts, no database
+and no stored orders.
 
-The frontend is React + TypeScript; the checkout API is Go. The project has no
-accounts, database, or persistent order storage.
+This guide deploys it on one Debian or Ubuntu server:
+
+```text
+browser --HTTPS--> nginx --+--> /var/www/epicerie        (static frontend)
+                           +--> 127.0.0.1:8080 /api/     (Go API) --> SumUp
+```
+
+Replace `epicerie.example.com` with your domain everywhere.
+
+## Requirements
+
+- A server with `sudo` access
+- A DNS record pointing your domain to that server, with ports 80 and 443 open
+- Node.js 20.19+ or 22.12+ with npm
+- Go 1.22+ (the Go package in your distribution may be older, check `go version`)
+- nginx, rsync and certbot:
+
+```sh
+sudo apt install nginx rsync certbot python3-certbot-nginx
+```
+
+## 1. Build
+
+From the project root:
+
+```sh
+npm ci
+npm run build
+go test -C api ./...
+CGO_ENABLED=0 go build -C api -trimpath -o /tmp/epicerie-api .
+```
+
+This produces the frontend in `dist/` and the API binary in
+`/tmp/epicerie-api`.
+
+## 2. Install the files
+
+```sh
+sudo install -m 755 /tmp/epicerie-api /usr/local/bin/epicerie-api
+sudo install -d /var/www/epicerie
+sudo rsync -a --delete --chmod=D755,F644 dist/ /var/www/epicerie/
+```
+
+## 3. Configure the API
+
+Create the environment file once. Running this command again overwrites your
+credentials.
+
+```sh
+sudo install -D -m 600 api/.env.example /etc/epicerie/api.env
+sudoedit /etc/epicerie/api.env
+```
+
+| Variable | Value |
+|---|---|
+| `SUMUP_API_KEY` | SumUp API key. Secret: never commit it or put it in frontend code |
+| `SUMUP_MERCHANT_CODE` | SumUp merchant code |
+| `LISTEN_ADDR` | Optional, defaults to `127.0.0.1:8080` |
+
+Set both SumUp variables or neither. With only one, the API refuses to start.
+With neither, cash checkout works and online payment returns an error.
+
+## 4. Run the API with systemd
+
+Create `/etc/systemd/system/epicerie-api.service`:
+
+```ini
+[Unit]
+Description=Epicerie checkout API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/epicerie-api
+EnvironmentFile=/etc/epicerie/api.env
+DynamicUser=yes
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Start it and check that it answers:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now epicerie-api
+curl -i http://127.0.0.1:8080/healthz
+```
+
+The expected status is `204 No Content`.
+
+## 5. Configure nginx
+
+Create `/etc/nginx/sites-available/epicerie`:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=checkout:10m rate=1r/s;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name epicerie.example.com;
+
+    root /var/www/epicerie;
+    index index.html;
+    charset utf-8;
+    server_tokens off;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    gzip on;
+    gzip_types text/css application/javascript image/svg+xml application/json;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        expires -1;
+    }
+
+    # Vite puts a content hash in these file names, so they can be cached for long
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+    }
+
+    location = /api/checkout {
+        limit_req zone=checkout burst=20 nodelay;
+        limit_req_status 429;
+        error_page 429 @rate_limited;
+        client_max_body_size 16k;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
+    location = /healthz {
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    # The frontend expects JSON errors, not the default nginx HTML page
+    location @rate_limited {
+        default_type application/json;
+        return 429 '{"error":"Trop de requêtes, réessayez dans un instant."}';
+    }
+}
+```
+
+The rate limit is per IP address. A school network often puts every student
+behind one address, so raise `rate` and `burst` if real orders get refused.
+
+Enable the site:
+
+```sh
+sudo ln -s /etc/nginx/sites-available/epicerie /etc/nginx/sites-enabled/epicerie
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+## 6. Enable HTTPS
+
+```sh
+sudo certbot --nginx -d epicerie.example.com --redirect
+```
+
+Certbot edits the nginx file to add the certificate and the HTTP to HTTPS
+redirect, and renews the certificate automatically. If you later replace the
+file with the version above, run this command again.
+
+## 7. Verify
+
+```sh
+curl -I https://epicerie.example.com/
+curl -i https://epicerie.example.com/healthz
+curl -i https://epicerie.example.com/api/checkout \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Test","room":"A1","payment_method":"cash","items":[{"product_id":"haribo","quantity":1}]}'
+```
+
+Expected results: `200`, then `204`, then `200` with
+`{"status":"accepted","total_cents":100}`.
+
+## Update a deployment
+
+```sh
+git pull
+```
+
+Then run steps 1 and 2 again, and restart the API:
+
+```sh
+sudo systemctl restart epicerie-api
+```
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `502 Bad Gateway` | `sudo systemctl status epicerie-api` |
+| API does not start | `sudo journalctl -u epicerie-api -n 50` |
+| Online payment unavailable | Both SumUp variables in `/etc/epicerie/api.env`, then restart |
+| `Impossible de créer le lien de paiement.` | The SumUp HTTP status in the API logs |
+| `403` or `500` on the site | `sudo tail /var/log/nginx/error.log` and the permissions of `/var/www/epicerie` |
+
+## Known limits
+
+- Orders are not stored or sent anywhere. A cash order shows a confirmation to
+  the buyer, but the BDE receives nothing.
+- Online payments are not verified. A return from SumUp does not prove that the
+  payment succeeded: check it in the SumUp dashboard.
 
 ## Run locally
 
-Requirements: Node.js with npm, and Go.
-
-Start the API in one terminal:
+Start the API:
 
 ```sh
 cd api
@@ -20,19 +232,14 @@ chmod 600 .env
 go run .
 ```
 
-For online payments, add `SUMUP_API_KEY` and `SUMUP_MERCHANT_CODE` to `api/.env`.
-The API key is secret; never put it in frontend code or commit `.env`. Cash
-checkout works without SumUp credentials.
-
-Start the website in a second terminal from the project root:
+In a second terminal, from the project root:
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Vite proxies API requests
-to the Go server on `localhost:8080`.
+Open <http://localhost:5173>. Vite proxies API requests to `localhost:8080`.
 
 ## Project guides
 
