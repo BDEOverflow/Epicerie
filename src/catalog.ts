@@ -39,7 +39,7 @@ export const products: Product[] = [
   },
   {
     id: 'chips',
-    name: 'Chips',
+    name: 'Chips Lay\'s barbecue',
     priceCents: 100,
     category: 'snacks',
     detail: 'les deux',
