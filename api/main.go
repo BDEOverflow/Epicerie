@@ -60,6 +60,7 @@ type paymentLinkProvider interface {
 }
 
 type checkoutServer struct {
+	onShopChange    func()
 	notifier        orderNotifier
 	stock           *stockStore
 	paymentProvider paymentLinkProvider
@@ -109,6 +110,15 @@ func main() {
 		log.Print("DISCORD_WEBHOOK_URL is empty: orders are not sent anywhere")
 	}
 	server := &checkoutServer{stock: stock, paymentProvider: paymentProvider, notifier: notifier}
+	bot, err := newShopBotFromEnv(stock)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if bot != nil {
+		server.onShopChange = bot.refresh
+		go bot.start()
+		defer bot.session.Close()
+	}
 	mux := http.NewServeMux()
 	server.registerAdmin(mux, adminToken)
 	mux.HandleFunc("/healthz", healthHandler)

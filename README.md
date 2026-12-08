@@ -64,6 +64,7 @@ sudoedit /etc/epicerie/api.env
 | `LISTEN_ADDR` | Optional, defaults to `127.0.0.1:8080` |
 | `ADMIN_TOKEN` | Secret for the admin page, 32+ characters (`openssl rand -hex 32`). Empty disables it |
 | `DISCORD_WEBHOOK_URL` | Webhook receiving each order (Discord: channel settings, Integrations, Webhooks). Secret. Empty sends nothing |
+| `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID` | Discord bot, see below. Set both or neither |
 | `DB_PATH` | Set by the systemd unit below. Do not set it here |
 
 Set both SumUp variables or neither. With only one, the API refuses to start.
@@ -105,6 +106,23 @@ curl -i http://127.0.0.1:8080/healthz
 ```
 
 The expected status is `204 No Content`.
+
+## Discord bot
+
+The bot posts a status message each time the API starts, with a button to close
+or reopen the shop.
+
+1. On <https://discord.com/developers/applications>, create an application. In
+   **Bot**, copy the token. It is a secret.
+2. In **OAuth2 > URL Generator**, pick the `bot` scope with **View Channels**,
+   **Send Messages** and **Embed Links**, then open the URL to invite the bot.
+3. In Discord, enable **Settings > Advanced > Developer Mode**, then right-click
+   the channel and **Copy Channel ID**.
+4. Set both variables and restart the API.
+
+Anyone who can see the channel can use the button, so keep it on a server private
+to the shop team. The bot opens an outgoing connection, so nginx needs no change.
+It does not announce a stop or a crash.
 
 ## Manage the stock
 

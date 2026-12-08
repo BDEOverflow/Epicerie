@@ -60,5 +60,8 @@ func (s *checkoutServer) handleSetShop(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Modification impossible.")
 		return
 	}
+	if s.onShopChange != nil {
+		go s.onShopChange()
+	}
 	writeJSON(w, http.StatusOK, state)
 }

@@ -12,6 +12,8 @@
 - `admin.html` and `src/admin/` are the stock admin page. `api/admin.go` serves
   `/api/admin/stock`, protected by the `ADMIN_TOKEN` bearer token. The browser
   keeps the token in `localStorage` for one week.
+- `api/bot.go` is a Discord bot: it announces each start and opens or closes the
+  shop from a button.
 - `public/products/` contains local product images used by the menu.
 
 The frontend keeps the basket in `localStorage` and the checkout fields in
