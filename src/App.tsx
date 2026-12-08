@@ -24,7 +24,7 @@ function currentPage(): Page {
 function ProductArtwork({ image, label }: { image: string; label: string }) {
   return (
     <div className="product-art">
-      <img alt={label} loading="lazy" src={image} />
+      <img alt={label} loading="lazy" src={image} className="object-cover" />
     </div>
   )
 }
@@ -373,7 +373,7 @@ function App() {
             ))}
           </div>
         </div>
-        <div className="product-grid">
+        <div className={`product-grid ${category}`}>
           {visibleProducts.map((product) => {
             const quantity = cart[product.id] ?? 0
             return (

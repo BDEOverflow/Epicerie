@@ -16,7 +16,7 @@ export const products: Product[] = [
     name: 'Kinder Bueno White',
     priceCents: 100,
     category: 'snacks',
-    image: '/products/kinder-bueno-white.png',
+    image: '/products/bueno2.jpg',
     imageAlt: 'Kinder Bueno White',
   },
   {
@@ -25,7 +25,7 @@ export const products: Product[] = [
     priceCents: 100,
     category: 'snacks',
     detail: 'les deux',
-    image: '/products/madeleines.png',
+    image: '/products/madeleines2.png',
     imageAlt: 'Deux madeleines dorees',
   },
   {
@@ -34,7 +34,7 @@ export const products: Product[] = [
     priceCents: 100,
     category: 'snacks',
     detail: 'les deux',
-    image: '/products/haribo.png',
+    image: '/products/bonbons2.webp',
     imageAlt: 'Bonbons gelifies colores',
   },
   {
@@ -43,7 +43,7 @@ export const products: Product[] = [
     priceCents: 100,
     category: 'snacks',
     detail: 'les deux',
-    image: '/products/m-and-ms.png',
+    image: '/products/mms2-crop.jpg',
     imageAlt: 'Bonbons M&M’s colores',
   },
   {
