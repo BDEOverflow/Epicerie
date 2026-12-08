@@ -114,6 +114,7 @@ func main() {
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/api/checkout", server.handleCheckout)
 	mux.HandleFunc("/api/stock", server.handleStock)
+	mux.HandleFunc("GET /api/shop", server.handleShop)
 
 	address := os.Getenv("LISTEN_ADDR")
 	if address == "" {
@@ -209,6 +210,17 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 	}
 	if request.PaymentMethod == "online" && s.paymentProvider == nil {
 		writeError(w, http.StatusServiceUnavailable, "Le paiement en ligne SumUp n’est pas encore configuré.")
+		return
+	}
+
+	open, err := s.stock.isOpen(r.Context())
+	if err != nil {
+		log.Printf("read shop state: %v", err)
+		writeError(w, http.StatusInternalServerError, "Impossible de préparer la commande.")
+		return
+	}
+	if !open {
+		writeError(w, http.StatusServiceUnavailable, "La boutique est fermée, elle réouvre demain matin.")
 		return
 	}
 

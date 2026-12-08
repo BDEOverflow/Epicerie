@@ -2,29 +2,31 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '../Button'
 import { products } from '../catalog'
 import type { Stock } from '../useStock'
-import { adminStock, UnauthorizedError } from './adminApi'
+import { adminStock, setShopOpen, shopOpen, UnauthorizedError } from './adminApi'
 import { LoginForm } from './LoginForm'
+import { ShopToggle } from './ShopToggle'
+import { clearToken, loadToken, saveToken } from './storedToken'
 import { StockRow } from './StockRow'
 
-const tokenKey = 'adminToken'
-
 export function AdminApp() {
-  const [token, setToken] = useState(() => sessionStorage.getItem(tokenKey) ?? '')
+  const [token, setToken] = useState(loadToken)
   const [stock, setStock] = useState<Stock | null>(null)
+  const [open, setOpen] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const logout = useCallback(() => {
-    sessionStorage.removeItem(tokenKey)
+    clearToken()
     setToken('')
     setStock(null)
+    setOpen(null)
   }, [])
 
   const run = useCallback(
-    async (request: Promise<Stock>) => {
+    async <T,>(request: Promise<T>, apply: (result: T) => void) => {
       setBusy(true)
       try {
-        setStock(await request)
+        apply(await request)
         setError('')
         return true
       } catch (failure) {
@@ -39,13 +41,20 @@ export function AdminApp() {
     [logout],
   )
 
-  useEffect(() => {
-    if (token)
-      run(adminStock(token))
+  const load = useCallback(() => {
+    run(Promise.all([adminStock(token), shopOpen()]), ([levels, isOpen]) => {
+      setStock(levels)
+      setOpen(isOpen)
+    })
   }, [token, run])
 
+  useEffect(() => {
+    if (token)
+      load()
+  }, [token, load])
+
   function login(value: string) {
-    sessionStorage.setItem(tokenKey, value)
+    saveToken(value)
     setError('')
     setToken(value)
   }
@@ -53,16 +62,19 @@ export function AdminApp() {
   return (
     <main className="admin">
       <header className="admin-heading">
-        <h1 className="type-h1">Stocks</h1>
+        <h1 className="type-h1">Boutique</h1>
         {token && (
           <div className="admin-actions">
-            <Button disabled={busy} onClick={() => run(adminStock(token))} size="sm">Actualiser</Button>
+            <Button disabled={busy} onClick={load} size="sm">Actualiser</Button>
             <Button onClick={logout} size="sm">Quitter</Button>
           </div>
         )}
       </header>
       {error && <p className="form-error type-small" role="alert">{error}</p>}
       {!token && <LoginForm onSubmit={login} />}
+      {token && open !== null && (
+        <ShopToggle disabled={busy} onToggle={() => run(setShopOpen(token, !open), setOpen)} open={open} />
+      )}
       {token && stock && (
         <ul className="admin-list">
           {products.map((product) => (
@@ -70,7 +82,7 @@ export function AdminApp() {
               disabled={busy}
               key={product.id}
               level={stock[product.id] ?? 0}
-              onAdjust={(quantity) => run(adminStock(token, { productId: product.id, quantity }))}
+              onAdjust={(quantity) => run(adminStock(token, { productId: product.id, quantity }), setStock)}
               product={product}
             />
           ))}

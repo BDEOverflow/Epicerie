@@ -33,6 +33,7 @@ func (s *checkoutServer) registerAdmin(mux *http.ServeMux, token string) {
 	}
 	mux.HandleFunc("GET /api/admin/stock", requireToken(token, s.handleStock))
 	mux.HandleFunc("POST /api/admin/stock", requireToken(token, s.handleAdjustStock))
+	mux.HandleFunc("POST /api/admin/shop", requireToken(token, s.handleSetShop))
 }
 
 func requireToken(token string, next http.HandlerFunc) http.HandlerFunc {

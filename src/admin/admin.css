@@ -47,6 +47,10 @@
   background: var(--color-surface);
 }
 
+.admin-row.admin-shop {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .admin-adjust {
   display: flex;
   align-items: center;

@@ -2,6 +2,7 @@ import { Button } from '../Button'
 import { maxPerOrder, type Cart } from '../cart'
 import { formatPrice, products, type MenuCategory } from '../catalog'
 import type { Page } from '../navigation'
+import { ClosedShop } from '../ClosedShop'
 import { ProductCard } from '../ProductCard'
 import type { Stock } from '../useStock'
 
@@ -13,6 +14,7 @@ const categories: { id: MenuCategory; label: string }[] = [
 type Props = {
   cart: Cart
   stock: Stock
+  shopOpen: boolean | null
   category: MenuCategory
   onCategoryChange: (category: MenuCategory) => void
   itemCount: number
@@ -24,6 +26,7 @@ type Props = {
 export function HomePage({
   cart,
   stock,
+  shopOpen,
   category,
   itemCount,
   totalCents,
@@ -73,43 +76,48 @@ export function HomePage({
       </section>
 
       <section className="menu-section" id="menu">
-        <div className="menu-heading">
-          <div>
-            <p className="eyebrow type-label">Notre menu</p>
-            <h2 className="type-h1">{category === 'snacks' ? 'Le menu.' : 'Bien frais.'}</h2>
-            <p className="muted type-body">
-              {category === 'snacks' ? 'Foncedalle ?' : 'Chacal.'}
-            </p>
-          </div>
-          <div className="category-tabs" role="tablist" aria-label="Catégories du menu">
-            {categories.map((item) => (
-              <button
-                aria-selected={category === item.id}
-                className={`category-tab type-label ${category === item.id ? 'active' : ''}`}
-                key={item.id}
-                onClick={() => onCategoryChange(item.id)}
-                role="tab"
-                type="button"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="product-grid">
-          {visibleProducts.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              quantity={Math.min(cart[product.id] ?? 0, stock[product.id] ?? maxPerOrder)}
-              max={Math.min(maxPerOrder, stock[product.id] ?? maxPerOrder)}
-              onChange={(change) => onQuantityChange(product.id, change)}
-            />
-          ))}
-        </div>
+        {shopOpen === false && <ClosedShop />}
+        {shopOpen && (
+          <>
+            <div className="menu-heading">
+              <div>
+                <p className="eyebrow type-label">Notre menu</p>
+                <h2 className="type-h1">{category === 'snacks' ? 'Le menu.' : 'Bien frais.'}</h2>
+                <p className="muted type-body">
+                  {category === 'snacks' ? 'Foncedalle ?' : 'Chacal.'}
+                </p>
+              </div>
+              <div className="category-tabs" role="tablist" aria-label="Catégories du menu">
+                {categories.map((item) => (
+                  <button
+                    aria-selected={category === item.id}
+                    className={`category-tab type-label ${category === item.id ? 'active' : ''}`}
+                    key={item.id}
+                    onClick={() => onCategoryChange(item.id)}
+                    role="tab"
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="product-grid">
+              {visibleProducts.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  quantity={Math.min(cart[product.id] ?? 0, stock[product.id] ?? maxPerOrder)}
+                  max={Math.min(maxPerOrder, stock[product.id] ?? maxPerOrder)}
+                  onChange={(change) => onQuantityChange(product.id, change)}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
-      {itemCount > 0 && (
+      {shopOpen && itemCount > 0 && (
         <div className="basket-bar">
           <div className="basket-bar-copy type-small">
             <span className="count type-label">{itemCount}</span>

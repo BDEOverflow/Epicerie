@@ -5,6 +5,8 @@ import type { Page } from './navigation'
 import { CheckoutPage } from './pages/CheckoutPage'
 import { ConfirmationPage } from './pages/ConfirmationPage'
 import { HomePage } from './pages/HomePage'
+import { loadCart, saveCart } from './storedCart'
+import { useShopOpen } from './useShopOpen'
 import { useStock } from './useStock'
 import './App.css'
 
@@ -19,11 +21,14 @@ function currentPage(): Page {
 function App() {
   const [page, setPage] = useState<Page>(currentPage)
   const [category, setCategory] = useState<MenuCategory>('snacks')
-  const [cart, setCart] = useState<Cart>({})
+  const [cart, setCart] = useState<Cart>(loadCart)
   const [name, setName] = useState('')
   const [room, setRoom] = useState('')
 
   const [stock, refreshStock] = useStock(page)
+  const [shopOpen, refreshShop] = useShopOpen(page)
+
+  useEffect(() => saveCart(cart), [cart])
 
   useEffect(() => {
     const handleHashChange = () => setPage(currentPage())
@@ -75,6 +80,11 @@ function App() {
     navigate('confirmation')
   }
 
+  function refreshAvailability() {
+    refreshStock()
+    refreshShop()
+  }
+
   if (page === 'confirmation')
     return <ConfirmationPage name={name} room={room} onNavigate={navigate} />
 
@@ -83,7 +93,7 @@ function App() {
       <CheckoutPage
         cartItems={cartItems}
         stock={stock}
-        onOrderRefused={refreshStock}
+        onOrderRefused={refreshAvailability}
         itemCount={itemCount}
         totalCents={totalCents}
         name={name}
@@ -92,6 +102,8 @@ function App() {
         onRoomChange={setRoom}
         onQuantityChange={updateQuantity}
         onOrderAccepted={completeOrder}
+        // written at once: the redirect to SumUp leaves before React could save
+        onOrderSentToPayment={() => saveCart({})}
         onNavigate={navigate}
       />
     )
@@ -101,6 +113,7 @@ function App() {
     <HomePage
       cart={cart}
       stock={stock}
+      shopOpen={shopOpen}
       category={category}
       onCategoryChange={setCategory}
       itemCount={itemCount}

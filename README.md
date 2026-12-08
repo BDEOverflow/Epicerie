@@ -181,6 +181,11 @@ server {
         proxy_set_header Host $host;
     }
 
+    location = /api/shop {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
     location = /healthz {
         proxy_pass http://127.0.0.1:8080;
     }
@@ -231,7 +236,12 @@ server {
         expires -1;
     }
 
-    location = /api/admin/stock {
+    location = /api/shop {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
+    location /api/admin/ {
         limit_req zone=admin burst=20 nodelay;
         client_max_body_size 1k;
 
@@ -240,6 +250,11 @@ server {
     }
 }
 ```
+
+The admin page also closes and reopens the shop. A closed shop hides the products
+and refuses orders. It stays closed until you switch it back.
+
+The browser remembers the token for one week. Use "Quitter" on a shared computer.
 
 Never use the admin page over plain HTTP: the token travels in every request.
 Run step 6 for this domain before you log in. To change the token, edit

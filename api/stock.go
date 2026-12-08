@@ -19,7 +19,11 @@ CREATE TABLE IF NOT EXISTS stock_movements (
 	order_ref  TEXT    NOT NULL DEFAULT '',
 	created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS stock_movements_product ON stock_movements (product_id);`
+CREATE INDEX IF NOT EXISTS stock_movements_product ON stock_movements (product_id);
+CREATE TABLE IF NOT EXISTS shop (
+	id   INTEGER PRIMARY KEY CHECK (id = 1),
+	open INTEGER NOT NULL CHECK (open IN (0, 1))
+);`
 
 var errInsufficientStock = errors.New("insufficient stock")
 
