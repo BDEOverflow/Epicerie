@@ -120,7 +120,7 @@ export function CheckoutPage({
                 />
                 <span className="payment-icon" aria-hidden="true">€</span>
                 <span className="payment-copy">
-                  <strong>À la livraison</strong>
+                  <strong>À la livraison (liquide/CB)</strong>
                   <small className="type-small">Espèces au moment de recevoir ta commande</small>
                 </span>
                 <span className="payment-radio" />
