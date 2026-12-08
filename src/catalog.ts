@@ -51,7 +51,6 @@ export const products: Product[] = [
     name: 'M&Ms',
     priceCents: 100,
     category: 'snacks',
-    detail: 'les deux',
     image: '/products/mms2-crop.jpg',
     imageAlt: 'Bonbons M&M’s colores',
   },
