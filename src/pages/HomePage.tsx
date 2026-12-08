@@ -75,7 +75,7 @@ export function HomePage({
             <p className="eyebrow type-label">Notre menu</p>
             <h2 className="type-h1">{category === 'snacks' ? 'Le menu.' : 'Bien frais.'}</h2>
             <p className="muted type-body">
-              {category === 'snacks' ? 'Une petite faim ?' : 'À boire sans modération.'}
+              {category === 'snacks' ? 'foncedalle ?' : 'Chacal.'}
             </p>
           </div>
           <div className="category-tabs" role="tablist" aria-label="Catégories du menu">
