@@ -1,14 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '../Button'
-import type { CartItem } from '../cart'
+import { maxPerOrder, type CartItem } from '../cart'
 import { formatPrice } from '../catalog'
 import { placeOrder, type PaymentMethod } from '../checkout'
 import type { Page } from '../navigation'
 import { ProductArtwork } from '../ProductArtwork'
 import { QuantityControl } from '../QuantityControl'
+import type { Stock } from '../useStock'
 
 type Props = {
   cartItems: CartItem[]
+  stock: Stock
+  onOrderRefused: () => void
   itemCount: number
   totalCents: number
   name: string
@@ -22,6 +25,8 @@ type Props = {
 
 export function CheckoutPage({
   cartItems,
+  stock,
+  onOrderRefused,
   itemCount,
   totalCents,
   name,
@@ -53,6 +58,7 @@ export function CheckoutPage({
       else
         onOrderAccepted()
     } catch (error) {
+      onOrderRefused()
       setCheckoutError(
         error instanceof Error
           ? error.message
@@ -168,6 +174,7 @@ export function CheckoutPage({
                     <QuantityControl
                       name={product.name}
                       quantity={quantity}
+                      max={Math.min(maxPerOrder, stock[product.id] ?? maxPerOrder)}
                       onChange={(change) => onQuantityChange(product.id, change)}
                     />
                   </div>

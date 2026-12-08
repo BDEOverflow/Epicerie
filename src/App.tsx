@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Cart } from './cart'
+import { maxPerOrder, type Cart } from './cart'
 import { products, type MenuCategory } from './catalog'
 import type { Page } from './navigation'
 import { CheckoutPage } from './pages/CheckoutPage'
 import { ConfirmationPage } from './pages/ConfirmationPage'
 import { HomePage } from './pages/HomePage'
+import { useStock } from './useStock'
 import './App.css'
 
 function currentPage(): Page {
@@ -22,6 +23,8 @@ function App() {
   const [name, setName] = useState('')
   const [room, setRoom] = useState('')
 
+  const [stock, refreshStock] = useStock(page)
+
   useEffect(() => {
     const handleHashChange = () => setPage(currentPage())
 
@@ -32,11 +35,12 @@ function App() {
   const cartItems = useMemo(
     () =>
       products.flatMap((product) => {
-        const quantity = cart[product.id] ?? 0
+        // what the buyer asked for, capped by what is left
+        const quantity = Math.min(cart[product.id] ?? 0, stock[product.id] ?? maxPerOrder)
 
         return quantity ? [{ product, quantity }] : []
       }),
-    [cart],
+    [cart, stock],
   )
   const itemCount = cartItems.reduce((sum, item) => sum + item.quantity, 0)
   // order total: unit price times quantity, summed over the cart
@@ -53,8 +57,9 @@ function App() {
 
   function updateQuantity(productId: string, change: number) {
     setCart((current) => {
-      // new quantity, clamped between 0 and 20
-      const quantity = Math.min(20, Math.max(0, (current[productId] ?? 0) + change))
+      const max = Math.min(maxPerOrder, stock[productId] ?? maxPerOrder)
+      // new quantity, clamped between 0 and what can be ordered
+      const quantity = Math.min(max, Math.max(0, Math.min(current[productId] ?? 0, max) + change))
       const next = { ...current }
 
       if (quantity === 0)
@@ -77,6 +82,8 @@ function App() {
     return (
       <CheckoutPage
         cartItems={cartItems}
+        stock={stock}
+        onOrderRefused={refreshStock}
         itemCount={itemCount}
         totalCents={totalCents}
         name={name}
@@ -93,6 +100,7 @@ function App() {
   return (
     <HomePage
       cart={cart}
+      stock={stock}
       category={category}
       onCategoryChange={setCategory}
       itemCount={itemCount}

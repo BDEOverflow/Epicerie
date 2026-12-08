@@ -10,7 +10,7 @@ import (
 )
 
 func TestCheckoutUsesCatalogPrices(t *testing.T) {
-	server := &checkoutServer{}
+	server := &checkoutServer{stock: newTestStore(t, 20)}
 	request := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":2},{"product_id":"madeleine","quantity":1}]}`
 	response := sendCheckout(t, server, request)
 
@@ -55,7 +55,7 @@ func TestCheckoutRejectsUnknownProductsAndInvalidQuantities(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			server := &checkoutServer{}
+			server := &checkoutServer{stock: newTestStore(t, 20)}
 			body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[` + test.item + `]}`
 			response := sendCheckout(t, server, body)
 			if response.Code != http.StatusBadRequest {
@@ -66,7 +66,7 @@ func TestCheckoutRejectsUnknownProductsAndInvalidQuantities(t *testing.T) {
 }
 
 func TestCheckoutRejectsDuplicateLines(t *testing.T) {
-	server := &checkoutServer{}
+	server := &checkoutServer{stock: newTestStore(t, 20)}
 	body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1},{"product_id":"red-bull","quantity":1}]}`
 	response := sendCheckout(t, server, body)
 	if response.Code != http.StatusBadRequest {
@@ -75,7 +75,7 @@ func TestCheckoutRejectsDuplicateLines(t *testing.T) {
 }
 
 func TestOnlineCheckoutRequiresPaymentProvider(t *testing.T) {
-	server := &checkoutServer{}
+	server := &checkoutServer{stock: newTestStore(t, 20)}
 	body := `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":1}]}`
 	response := sendCheckout(t, server, body)
 	if response.Code != http.StatusServiceUnavailable {
@@ -85,7 +85,7 @@ func TestOnlineCheckoutRequiresPaymentProvider(t *testing.T) {
 
 func TestOnlineCheckoutPassesOnlyAmountToPaymentProvider(t *testing.T) {
 	provider := &testPaymentProvider{paymentURL: "https://pay.example/checkout"}
-	server := &checkoutServer{paymentProvider: provider}
+	server := &checkoutServer{stock: newTestStore(t, 20), paymentProvider: provider}
 	body := `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":2}]}`
 	response := sendCheckout(t, server, body)
 
@@ -102,6 +102,7 @@ func TestOnlineCheckoutPassesOnlyAmountToPaymentProvider(t *testing.T) {
 
 func TestOnlineCheckoutRejectsNonHTTPSPaymentURL(t *testing.T) {
 	server := &checkoutServer{
+		stock:           newTestStore(t, 20),
 		paymentProvider: &testPaymentProvider{paymentURL: "http://pay.example/checkout"},
 	}
 	body := `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":1}]}`
@@ -112,7 +113,7 @@ func TestOnlineCheckoutRejectsNonHTTPSPaymentURL(t *testing.T) {
 }
 
 func TestCheckoutRejectsUnexpectedJSONFields(t *testing.T) {
-	server := &checkoutServer{}
+	server := &checkoutServer{stock: newTestStore(t, 20)}
 	body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1}],"total_cents":1}`
 	response := sendCheckout(t, server, body)
 	if response.Code != http.StatusBadRequest {
@@ -121,7 +122,7 @@ func TestCheckoutRejectsUnexpectedJSONFields(t *testing.T) {
 }
 
 func TestCheckoutRejectsControlCharactersInName(t *testing.T) {
-	server := &checkoutServer{}
+	server := &checkoutServer{stock: newTestStore(t, 20)}
 	body := `{"name":"Camille\nMartin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1}]}`
 	response := sendCheckout(t, server, body)
 	if response.Code != http.StatusBadRequest {

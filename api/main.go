@@ -59,6 +59,7 @@ type paymentLinkProvider interface {
 }
 
 type checkoutServer struct {
+	stock           *stockStore
 	paymentProvider paymentLinkProvider
 }
 
@@ -73,14 +74,37 @@ func main() {
 		log.Fatalf("load local environment: %v", err)
 	}
 
+	databasePath := os.Getenv("DB_PATH")
+	if databasePath == "" {
+		databasePath = "epicerie.db"
+	}
+	stock, err := openStockStore(databasePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer stock.db.Close()
+
+	if len(os.Args) > 1 {
+		if err := runStockCommand(context.Background(), stock, os.Args[1:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	paymentProvider, err := newSumUpProviderFromEnv()
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &checkoutServer{paymentProvider: paymentProvider}
+	adminToken, err := adminTokenFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &checkoutServer{stock: stock, paymentProvider: paymentProvider}
 	mux := http.NewServeMux()
+	server.registerAdmin(mux, adminToken)
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/api/checkout", server.handleCheckout)
+	mux.HandleFunc("/api/stock", server.handleStock)
 
 	address := os.Getenv("LISTEN_ADDR")
 	if address == "" {
@@ -109,6 +133,21 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *checkoutServer) handleStock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, "Méthode non autorisée.")
+		return
+	}
+	levels, err := s.stock.levels(r.Context())
+	if err != nil {
+		log.Printf("read stock: %v", err)
+		writeError(w, http.StatusInternalServerError, "Stock indisponible.")
+		return
+	}
+	writeJSON(w, http.StatusOK, levels)
 }
 
 func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) {
@@ -155,11 +194,32 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if request.PaymentMethod == "online" {
-		if s.paymentProvider == nil {
-			writeError(w, http.StatusServiceUnavailable, "Le paiement en ligne SumUp n’est pas encore configuré.")
+	if request.PaymentMethod != "cash" && request.PaymentMethod != "online" {
+		writeError(w, http.StatusBadRequest, "Le mode de paiement est invalide.")
+		return
+	}
+	if request.PaymentMethod == "online" && s.paymentProvider == nil {
+		writeError(w, http.StatusServiceUnavailable, "Le paiement en ligne SumUp n’est pas encore configuré.")
+		return
+	}
+
+	orderRef, err := newCheckoutReference()
+	if err != nil {
+		log.Printf("generate order reference: %v", err)
+		writeError(w, http.StatusInternalServerError, "Impossible de préparer la commande.")
+		return
+	}
+	if err := s.stock.move(r.Context(), negated(request.Items), "sale", orderRef); err != nil {
+		if errors.Is(err, errInsufficientStock) {
+			writeError(w, http.StatusConflict, "Stock insuffisant : vérifie ton panier.")
 			return
 		}
+		log.Printf("take stock: %v", err)
+		writeError(w, http.StatusInternalServerError, "Impossible de préparer la commande.")
+		return
+	}
+
+	if request.PaymentMethod == "online" {
 		paymentURL, err := s.paymentProvider.CreatePaymentLink(r.Context(), paymentLinkRequest{
 			AmountCents: total,
 			Currency:    "EUR",
@@ -167,11 +227,13 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 		})
 		if err != nil {
 			log.Printf("SumUp checkout creation failed: %v", err)
+			s.releaseStock(request.Items, orderRef)
 			writeError(w, http.StatusBadGateway, "Impossible de créer le lien de paiement.")
 			return
 		}
 		parsedURL, err := url.ParseRequestURI(paymentURL)
 		if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" || parsedURL.User != nil {
+			s.releaseStock(request.Items, orderRef)
 			writeError(w, http.StatusBadGateway, "Le fournisseur a renvoyé un lien de paiement invalide.")
 			return
 		}
@@ -183,15 +245,17 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if request.PaymentMethod != "cash" {
-		writeError(w, http.StatusBadRequest, "Le mode de paiement est invalide.")
-		return
-	}
-
 	writeJSON(w, http.StatusOK, checkoutResponse{
 		Status:     "accepted",
 		TotalCents: total,
 	})
+}
+
+func (s *checkoutServer) releaseStock(items []checkoutItem, orderRef string) {
+	// the buyer may have disconnected, the stock must come back anyway
+	if err := s.stock.move(context.Background(), items, "release", orderRef); err != nil {
+		log.Printf("release stock for %s: %v", orderRef, err)
+	}
 }
 
 func validateBuyer(name, room string) error {

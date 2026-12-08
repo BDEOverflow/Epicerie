@@ -1,8 +1,8 @@
 # Epicerie
 
 Epicerie is a small BDE ordering website for snacks and drinks. The frontend is
-React and TypeScript, the checkout API is Go. There are no accounts, no database
-and no stored orders.
+React and TypeScript, the checkout API is Go with a SQLite stock database. There
+are no accounts and no stored customer details.
 
 This guide deploys it on one Debian or Ubuntu server:
 
@@ -18,7 +18,7 @@ Replace `epicerie.example.com` with your domain everywhere.
 - A server with `sudo` access
 - A DNS record pointing your domain to that server, with ports 80 and 443 open
 - Node.js 20.19+ or 22.12+ with npm
-- Go 1.22+ (the Go package in your distribution may be older, check `go version`)
+- Go 1.26+ (the Go package in your distribution may be older, check `go version`)
 - nginx, rsync and certbot:
 
 ```sh
@@ -62,6 +62,8 @@ sudoedit /etc/epicerie/api.env
 | `SUMUP_API_KEY` | SumUp API key. Secret: never commit it or put it in frontend code |
 | `SUMUP_MERCHANT_CODE` | SumUp merchant code |
 | `LISTEN_ADDR` | Optional, defaults to `127.0.0.1:8080` |
+| `ADMIN_TOKEN` | Secret for the admin page, 32+ characters (`openssl rand -hex 32`). Empty disables it |
+| `DB_PATH` | Set by the systemd unit below. Do not set it here |
 
 Set both SumUp variables or neither. With only one, the API refuses to start.
 With neither, cash checkout works and online payment returns an error.
@@ -80,6 +82,8 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/epicerie-api
 EnvironmentFile=/etc/epicerie/api.env
 DynamicUser=yes
+StateDirectory=epicerie
+Environment=DB_PATH=/var/lib/epicerie/stock.db
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes
@@ -100,6 +104,26 @@ curl -i http://127.0.0.1:8080/healthz
 ```
 
 The expected status is `204 No Content`.
+
+## Manage the stock
+
+Every product starts at zero and shows as sold out until you add stock. Run the
+command as the service user, so the database files keep the right owner:
+
+```sh
+stock() {
+  sudo systemd-run --pipe --quiet -p DynamicUser=yes -p User=epicerie-api \
+    -p StateDirectory=epicerie -E DB_PATH=/var/lib/epicerie/stock.db \
+    /usr/local/bin/epicerie-api stock "$@"
+}
+
+stock                                 # show levels
+stock add red-bull 24 haribo 10       # receive a delivery
+stock add red-bull -1                 # correct a count
+```
+
+Product IDs are the ones in `src/catalog.ts`. Each change is a row in the
+`stock_movements` table: `sale`, `release` or `manual`.
 
 ## 5. Configure nginx
 
@@ -125,6 +149,11 @@ server {
     gzip on;
     gzip_types text/css application/javascript image/svg+xml application/json;
 
+    # the admin page is only served on its own subdomain
+    location = /admin.html {
+        return 404;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
         expires -1;
@@ -142,6 +171,11 @@ server {
         error_page 429 @rate_limited;
         client_max_body_size 16k;
 
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
+    location = /api/stock {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
     }
@@ -169,10 +203,55 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
+### Admin subdomain
+
+Point `admin.epicerie.example.com` to the server, then add this to the same
+nginx file:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=admin:1m rate=5r/s;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name admin.epicerie.example.com;
+
+    root /var/www/epicerie;
+    index admin.html;
+    charset utf-8;
+    server_tokens off;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    location / {
+        try_files $uri $uri/ =404;
+        expires -1;
+    }
+
+    location = /api/admin/stock {
+        limit_req zone=admin burst=20 nodelay;
+        client_max_body_size 1k;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+}
+```
+
+Never use the admin page over plain HTTP: the token travels in every request.
+Run step 6 for this domain before you log in. To change the token, edit
+`/etc/epicerie/api.env` and restart the API.
+
+Locally, set `ADMIN_TOKEN` in `api/.env` and open
+<http://localhost:5173/admin.html>.
+
 ## 6. Enable HTTPS
 
 ```sh
 sudo certbot --nginx -d epicerie.example.com --redirect
+sudo certbot --nginx -d admin.epicerie.example.com --redirect
 ```
 
 Certbot edits the nginx file to add the certificate and the HTTP to HTTPS
@@ -190,7 +269,8 @@ curl -i https://epicerie.example.com/api/checkout \
 ```
 
 Expected results: `200`, then `204`, then `200` with
-`{"status":"accepted","total_cents":100}`.
+`{"status":"accepted","total_cents":100}`. That request is a real order: add
+stock first, then correct it with `stock add haribo 1`.
 
 ## Update a deployment
 
@@ -218,6 +298,8 @@ sudo systemctl restart epicerie-api
 
 - Orders are not stored or sent anywhere. A cash order shows a confirmation to
   the buyer, but the BDE receives nothing.
+- An online order takes its stock when the payment link is created. If the buyer
+  never pays, put it back with `stock add`.
 - Online payments are not verified. A return from SumUp does not prove that the
   payment succeeded: check it in the SumUp dashboard.
 
@@ -230,6 +312,12 @@ cd api
 cp -n .env.example .env
 chmod 600 .env
 go run .
+```
+
+Add some stock, or every product shows as sold out:
+
+```sh
+go run . stock add red-bull 24 haribo 10
 ```
 
 In a second terminal, from the project root:

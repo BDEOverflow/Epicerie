@@ -1,8 +1,9 @@
 import { Button } from '../Button'
-import type { Cart } from '../cart'
+import { maxPerOrder, type Cart } from '../cart'
 import { formatPrice, products, type MenuCategory } from '../catalog'
 import type { Page } from '../navigation'
 import { ProductCard } from '../ProductCard'
+import type { Stock } from '../useStock'
 
 const categories: { id: MenuCategory; label: string }[] = [
   { id: 'snacks', label: 'Snacks' },
@@ -11,6 +12,7 @@ const categories: { id: MenuCategory; label: string }[] = [
 
 type Props = {
   cart: Cart
+  stock: Stock
   category: MenuCategory
   onCategoryChange: (category: MenuCategory) => void
   itemCount: number
@@ -21,6 +23,7 @@ type Props = {
 
 export function HomePage({
   cart,
+  stock,
   category,
   itemCount,
   totalCents,
@@ -75,7 +78,7 @@ export function HomePage({
             <p className="eyebrow type-label">Notre menu</p>
             <h2 className="type-h1">{category === 'snacks' ? 'Le menu.' : 'Bien frais.'}</h2>
             <p className="muted type-body">
-              {category === 'snacks' ? 'foncedalle ?' : 'Chacal.'}
+              {category === 'snacks' ? 'Foncedalle ?' : 'Chacal.'}
             </p>
           </div>
           <div className="category-tabs" role="tablist" aria-label="Catégories du menu">
@@ -98,7 +101,8 @@ export function HomePage({
             <ProductCard
               key={product.id}
               product={product}
-              quantity={cart[product.id] ?? 0}
+              quantity={Math.min(cart[product.id] ?? 0, stock[product.id] ?? maxPerOrder)}
+              max={Math.min(maxPerOrder, stock[product.id] ?? maxPerOrder)}
               onChange={(change) => onQuantityChange(product.id, change)}
             />
           ))}

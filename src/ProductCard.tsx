@@ -6,10 +6,11 @@ import { QuantityControl } from './QuantityControl'
 type Props = {
   product: Product
   quantity: number
+  max: number
   onChange: (change: number) => void
 }
 
-export function ProductCard({ product, quantity, onChange }: Props) {
+export function ProductCard({ product, quantity, max, onChange }: Props) {
   return (
     <article className="product-card">
       <ProductArtwork image={product.image} label={product.imageAlt}>
@@ -21,10 +22,15 @@ export function ProductCard({ product, quantity, onChange }: Props) {
         <div className="product-foot">
           <span className="type-price">{formatPrice(product.priceCents)}</span>
           {quantity > 0 ? (
-            <QuantityControl name={product.name} quantity={quantity} onChange={onChange} />
+            <QuantityControl name={product.name} quantity={quantity} max={max} onChange={onChange} />
           ) : (
-            <Button aria-label={`Ajouter ${product.name} au panier`} onClick={() => onChange(1)} size="sm">
-              Ajouter
+            <Button
+              aria-label={`Ajouter ${product.name} au panier`}
+              disabled={max === 0}
+              onClick={() => onChange(1)}
+              size="sm"
+            >
+              {max === 0 ? 'Épuisé' : 'Ajouter'}
             </Button>
           )}
         </div>

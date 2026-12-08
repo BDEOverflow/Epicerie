@@ -5,11 +5,16 @@
 - `src/` contains the React + TypeScript interface, menu, basket, and checkout.
   Vite serves the frontend and proxies `/api` requests to Go.
 - `api/` contains the Go HTTP API. `/healthz` is the health check and
-  `/api/checkout` validates checkout requests.
+  `/api/checkout` validates checkout requests, `/api/stock` returns the levels.
+- `api/stock.go` keeps a SQLite ledger of stock movements. A level is the sum of
+  a product's movements.
+- `admin.html` and `src/admin/` are the stock admin page. `api/admin.go` serves
+  `/api/admin/stock`, protected by the `ADMIN_TOKEN` bearer token. The browser
+  keeps the token in `sessionStorage`.
 - `public/products/` contains local product images used by the menu.
 
 The frontend keeps the basket and checkout fields in memory. There are no
-accounts, database, or persistent orders.
+accounts or stored customer details. The database holds stock movements only.
 
 ## Price and checkout flow
 
@@ -18,10 +23,11 @@ accounts, database, or persistent orders.
    submit prices as authoritative values.
 3. Go validates the request and calculates the total from its own catalog in
    `api/main.go`.
-4. For cash, the API returns the calculated total without storing the order.
-   For online payment, `api/sumup.go` creates a SumUp Hosted Checkout from that
+4. The API takes the stock in one transaction, and answers 409 if any item is
+   short. A failed payment link gives the stock back.
+5. For cash, the API returns the calculated total. For online payment, `api/sumup.go` creates a SumUp Hosted Checkout from that
    same total and returns the hosted URL.
-5. The browser redirects to SumUp. The API key remains on the Go server.
+6. The browser redirects to SumUp. The API key remains on the Go server.
 
 The SumUp API key is an authentication secret. The merchant code identifies the
 merchant but is not itself an authentication secret. For local development,
