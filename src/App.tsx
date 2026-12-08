@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Button } from './Button'
 import { formatPrice, products, type MenuCategory } from './catalog'
+import { ProductArtwork } from './ProductArtwork'
+import { ProductCard } from './ProductCard'
+import { QuantityControl } from './QuantityControl'
 import './App.css'
 
 type Cart = Record<string, number>
@@ -19,14 +23,6 @@ function currentPage(): Page {
   if (window.location.hash === '#checkout') return 'checkout'
   if (window.location.hash === '#confirmation') return 'confirmation'
   return 'home'
-}
-
-function ProductArtwork({ image, label }: { image: string; label: string }) {
-  return (
-    <div className="product-art">
-      <img alt={label} loading="lazy" src={image} className="object-cover" />
-    </div>
-  )
 }
 
 function App() {
@@ -80,7 +76,7 @@ function App() {
     event.preventDefault()
     setCheckoutError('')
     if (cartItems.length === 0) {
-      setCheckoutError('Votre panier est vide.')
+      setCheckoutError('Ton panier est vide.')
       return
     }
 
@@ -149,23 +145,23 @@ function App() {
   if (page === 'confirmation') {
     return (
       <main className="confirmation-page">
-        <a className="brand brand-dark" href="#menu" onClick={() => navigate('home')}>
+        <a className="brand" href="#menu" onClick={() => navigate('home')}>
           <img alt="OVERFLOW" className="brand-logo" src="/overflow-logo.png" />
         </a>
         <div className="confirmation-card">
-          <span className="confirmation-check" aria-hidden="true">✓</span>
-          <p className="eyebrow">C’EST NOTÉ</p>
-          <h1>Merci, {name.trim()} !</h1>
+          <span className="confirmation-check type-h1" aria-hidden="true">✓</span>
+          <p className="eyebrow type-label">C’EST NOTÉ</p>
+          <h1 className="type-h2">Merci, {name.trim()} !</h1>
           <p>
             Aperçu de commande prêt. Le paiement se fera à la livraison, en
             salle {room.trim()}.
           </p>
-          <p className="confirmation-note">
+          <p className="confirmation-note type-small">
             Ce prototype ne sauvegarde ni ne transmet les commandes.
           </p>
-          <button className="button button-primary" onClick={() => navigate('home')}>
+          <Button onClick={() => navigate('home')}>
             Retour au menu
-          </button>
+          </Button>
         </div>
       </main>
     )
@@ -175,20 +171,20 @@ function App() {
     return (
       <main className="checkout-page">
         <header className="checkout-header">
-          <button className="back-link" onClick={() => navigate('home')}>
+          <button className="back-link type-small" onClick={() => navigate('home')}>
             <span aria-hidden="true">←</span> Retour au menu
           </button>
-          <a className="brand brand-dark" href="#menu" onClick={() => navigate('home')}>
+          <a className="brand" href="#menu" onClick={() => navigate('home')}>
             <img alt="OVERFLOW" className="brand-logo" src="/overflow-logo.png" />
           </a>
-          <span className="checkout-step">ÉTAPE 2 / 2</span>
+          <span className="checkout-step type-label">ÉTAPE 2 / 2</span>
         </header>
         <div className="checkout-layout">
           <section className="checkout-form-column">
-            <p className="eyebrow">DERNIÈRE ÉTAPE</p>
-            <h1>On livre où ?</h1>
-            <p className="checkout-intro">Quelques infos et on s’occupe du reste.</p>
-            <form onSubmit={submitCheckout} className="checkout-form">
+            <p className="eyebrow type-label">DERNIÈRE ÉTAPE</p>
+            <h1 className="type-h1">On livre où ?</h1>
+            <p className="checkout-intro type-body">Quelques infos et on s’occupe du reste.</p>
+            <form onSubmit={submitCheckout} className="checkout-form type-small">
               <label>
                 Ton nom
                 <input
@@ -224,7 +220,7 @@ function App() {
                   <span className="payment-icon" aria-hidden="true">€</span>
                   <span className="payment-copy">
                     <strong>À la livraison</strong>
-                    <small>Espèces au moment de recevoir ta commande</small>
+                    <small className="type-small">Espèces au moment de recevoir ta commande</small>
                   </span>
                   <span className="payment-radio" />
                 </label>
@@ -236,68 +232,60 @@ function App() {
                     type="radio"
                     value="online"
                   />
-                  <span className="payment-icon payment-icon-online" aria-hidden="true">↗</span>
+                  <span className="payment-icon" aria-hidden="true">↗</span>
                   <span className="payment-copy">
                     <strong>Paiement en ligne</strong>
-                    <small>Paiement sécurisé hébergé par SumUp</small>
+                    <small className="type-small">Paiement sécurisé hébergé par SumUp</small>
                   </span>
                   <span className="payment-radio" aria-hidden="true" />
                 </label>
               </fieldset>
               {checkoutError && (
-                <p className="form-error" role="alert">{checkoutError}</p>
+                <p className="form-error type-small" role="alert">{checkoutError}</p>
               )}
-              <button
-                className="button button-primary submit-order"
+              <Button
                 disabled={submitting || itemCount === 0}
+                size="lg"
                 type="submit"
+                variant="cta"
               >
                 {submitting
                   ? 'Préparation…'
-                  : `${paymentMethod === 'online' ? 'Payer en ligne' : 'Confirmer la commande'} · ${formatPrice(totalCents)}`}
-              </button>
-              <p className="privacy-note">
+                  : `${paymentMethod === 'online' ? 'Payer en ligne' : 'Valider ma commande'} · ${formatPrice(totalCents)}`}
+              </Button>
+              <p className="privacy-note type-small">
                 Tes informations servent uniquement à préparer cette commande et ne sont pas enregistrées.
               </p>
             </form>
           </section>
           <aside className="order-summary">
-            <h2>Ton panier <span>({itemCount})</span></h2>
+            <h2 className="type-h3">Ton panier ({itemCount})</h2>
             {cartItems.length === 0 ? (
-              <p className="empty-cart">Ton panier est vide.</p>
+              <p className="muted type-small">Ton panier est vide.</p>
             ) : (
               <ul className="summary-list">
                 {cartItems.map(({ product, quantity }) => (
                   <li className="summary-item" key={product.id}>
                     <ProductArtwork image={product.image} label={product.imageAlt} />
-                    <div className="summary-description">
+                    <div className="summary-description type-small">
                       <strong>{product.name}</strong>
-                      <span>{formatPrice(product.priceCents)}{product.detail ? ` · ${product.detail}` : ''}</span>
-                      <div className="quantity-control">
-                        <button
-                          aria-label={`Retirer un ${product.name}`}
-                          onClick={() => updateQuantity(product.id, -1)}
-                          type="button"
-                        >−</button>
-                        <span>{quantity}</span>
-                        <button
-                          aria-label={`Ajouter un ${product.name}`}
-                          disabled={quantity >= 20}
-                          onClick={() => updateQuantity(product.id, 1)}
-                          type="button"
-                        >+</button>
-                      </div>
+                      <span className="muted">{formatPrice(product.priceCents)}{product.detail ? ` · ${product.detail}` : ''}</span>
+                      <QuantityControl
+                        name={product.name}
+                        quantity={quantity}
+                        onChange={(change) => updateQuantity(product.id, change)}
+                      />
                     </div>
-                    <strong className="summary-line-total">
+                    <strong className="type-small">
                       {formatPrice(product.priceCents * quantity)}
                     </strong>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="summary-total">
+            <div className="summary-total type-body">
               <span>Total à régler</span>
-              <strong>{formatPrice(totalCents)}</strong>
+              <strong className="type-price">{formatPrice(totalCents)}</strong>
             </div>
           </aside>
         </div>
@@ -309,52 +297,49 @@ function App() {
 
   return (
     <main>
-      <section className="hero" id="accueil">
-        <header className="site-header">
-          <a className="brand" href="#accueil" onClick={() => navigate('home')}>
-            <img alt="OVERFLOW" className="brand-logo" src="/overflow-logo.png" />
-          </a>
-          <a className="header-cart" href="#checkout" onClick={() => navigate('checkout')}>
-            <span className="cart-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L21 8H6" />
-                <circle cx="10" cy="20" r="1" />
-                <circle cx="18" cy="20" r="1" />
-              </svg>
-            </span>
-            <span>Mon panier</span>
-            <span className="cart-count">{itemCount}</span>
-          </a>
-        </header>
-        <div className="hero-copy">
-          <p className="eyebrow">LE BDE VIENT À TOI</p>
-          <h1>Faim ?<br /><span>On livre.</span></h1>
-          <p className="hero-subtitle">Ton BDE te livre directement en salle.</p>
-          <button
-            className="button button-primary hero-button"
+      <header className="site-header" id="accueil">
+        <a className="brand" href="#accueil" onClick={() => navigate('home')}>
+          <img alt="OVERFLOW" className="brand-logo" src="/overflow-logo.png" />
+        </a>
+        <a className="header-cart type-small" href="#checkout" onClick={() => navigate('checkout')}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+            <path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L21 8H6" />
+            <circle cx="10" cy="20" r="1" />
+            <circle cx="18" cy="20" r="1" />
+          </svg>
+          <span className="header-cart-label">Mon panier</span>
+          <span className="count type-label">{itemCount}</span>
+        </a>
+      </header>
+
+      <section className="hero">
+        <div>
+          <p className="eyebrow type-label">Le BDE vient à toi</p>
+          <h1 className="type-hero">Faim ?<br /><span>On livre.</span></h1>
+          <p className="hero-subtitle type-body-lg">Ton BDE te livre directement en salle.</p>
+          <Button
             onClick={() => document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth' })}
+            size="lg"
           >
-            Commander maintenant <span aria-hidden="true">↓</span>
-          </button>
+            Commander <span aria-hidden="true">↓</span>
+          </Button>
+          <div className="hero-footnote type-small"><span /> Fait avec amour par ton BDE</div>
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <img
-            alt=""
-            className="hero-photo"
-            decoding="async"
-            fetchPriority="high"
-            src="/hero-snacks-drinks.png"
-          />
-        </div>
-        <div className="hero-footnote"><span /> Fait avec amour par ton BDE <span /></div>
+        <img
+          alt=""
+          className="hero-photo"
+          decoding="async"
+          fetchPriority="high"
+          src="/hero-snacks-drinks.png"
+        />
       </section>
 
       <section className="menu-section" id="menu">
         <div className="menu-heading">
           <div>
-            <p className="eyebrow">NOTRE MENU</p>
-            <h2>{category === 'snacks' ? 'Le menu.' : 'Bien frais.'}</h2>
-            <p className="menu-subtitle">
+            <p className="eyebrow type-label">Notre menu</p>
+            <h2 className="type-h1">{category === 'snacks' ? 'Le menu.' : 'Bien frais.'}</h2>
+            <p className="muted type-body">
               {category === 'snacks' ? 'Une petite faim ?' : 'À boire sans modération.'}
             </p>
           </div>
@@ -362,7 +347,7 @@ function App() {
             {categories.map((item) => (
               <button
                 aria-selected={category === item.id}
-                className={category === item.id ? 'category-tab active' : 'category-tab'}
+                className={`category-tab type-label ${category === item.id ? 'active' : ''}`}
                 key={item.id}
                 onClick={() => setCategory(item.id)}
                 role="tab"
@@ -373,71 +358,37 @@ function App() {
             ))}
           </div>
         </div>
-        <div className={`product-grid ${category}`}>
-          {visibleProducts.map((product) => {
-            const quantity = cart[product.id] ?? 0
-            return (
-              <article className="product-card" key={product.id}>
-                <ProductArtwork image={product.image} label={product.imageAlt} />
-                <div className="product-info">
-                  <div className="product-name-line">
-                    <h3>{product.name}</h3>
-                    {quantity > 0 && <span className="in-cart">{quantity} au panier</span>}
-                  </div>
-                  <p className="product-price">
-                    {formatPrice(product.priceCents)}
-                    {product.detail && <span> ({product.detail})</span>}
-                  </p>
-                  {quantity > 0 ? (
-                    <div className="quantity-control product-quantity">
-                      <button
-                        aria-label={`Retirer un ${product.name}`}
-                        onClick={() => updateQuantity(product.id, -1)}
-                        type="button"
-                      >−</button>
-                      <span>{quantity}</span>
-                      <button
-                        aria-label={`Ajouter un ${product.name}`}
-                        disabled={quantity >= 20}
-                        onClick={() => updateQuantity(product.id, 1)}
-                        type="button"
-                      >+</button>
-                    </div>
-                  ) : (
-                    <button
-                      className="add-button"
-                      onClick={() => updateQuantity(product.id, 1)}
-                      type="button"
-                    >
-                      <span aria-hidden="true">+</span> Ajouter
-                    </button>
-                  )}
-                </div>
-              </article>
-            )
-          })}
+        <div className="product-grid">
+          {visibleProducts.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              quantity={cart[product.id] ?? 0}
+              onChange={(change) => updateQuantity(product.id, change)}
+            />
+          ))}
         </div>
       </section>
 
       {itemCount > 0 && (
         <div className="basket-bar">
-          <div className="basket-bar-copy">
-            <span className="basket-count">{itemCount}</span>
-            <span>{itemCount === 1 ? 'article dans ton panier' : 'articles dans ton panier'}</span>
+          <div className="basket-bar-copy type-small">
+            <span className="count type-label">{itemCount}</span>
+            <span className="basket-bar-label">{itemCount === 1 ? 'article dans ton panier' : 'articles dans ton panier'}</span>
           </div>
-          <strong>{formatPrice(totalCents)}</strong>
-          <button className="button button-primary basket-continue" onClick={() => navigate('checkout')}>
+          <strong className="type-price">{formatPrice(totalCents)}</strong>
+          <Button onClick={() => navigate('checkout')} variant="cta">
             Continuer <span aria-hidden="true">→</span>
-          </button>
+          </Button>
         </div>
       )}
 
-      <footer className="site-footer">
+      <footer className="site-footer type-small">
         <a className="brand" href="#accueil" onClick={() => navigate('home')}>
           <img alt="OVERFLOW" className="brand-logo" src="/overflow-logo.png" />
         </a>
         <span>La pause qui vient à toi.</span>
-        <a href="#menu" onClick={() => navigate('home')}>Voir le menu ↑</a>
+        <a className="link" href="#menu" onClick={() => navigate('home')}>Voir le menu ↑</a>
       </footer>
     </main>
   )
