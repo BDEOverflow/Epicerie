@@ -114,27 +114,27 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	notifier, err := newDiscordNotifierFromEnv()
-	if err != nil {
-		log.Fatal(err)
+	server := &checkoutServer{stock: stock, paymentProvider: paymentProvider}
+	if paymentProvider != nil {
+		if server.publicURL, err = publicURLFromEnv(); err != nil {
+			log.Fatal(err)
+		}
 	}
-	if notifier == nil {
-		log.Print("DISCORD_WEBHOOK_URL is empty: orders are not sent anywhere")
-	}
-	server := &checkoutServer{stock: stock, paymentProvider: paymentProvider, notifier: notifier}
 	bot, err := newShopBotFromEnv(stock)
 	if err != nil {
 		log.Fatal(err)
 	}
 	if bot != nil {
+		bot.publicURL = server.publicURL
+		server.notifier = bot
 		server.onShopChange = bot.refresh
 		go bot.start()
 		defer bot.session.Close()
-	}
-	if paymentProvider != nil {
-		if server.publicURL, err = publicURLFromEnv(); err != nil {
-			log.Fatal(err)
-		}
+	} else if os.Getenv("DISCORD_WEBHOOK_URL") != "" {
+		// an old configuration would otherwise accept orders and send them nowhere
+		log.Fatal("DISCORD_WEBHOOK_URL is no longer used: set DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID")
+	} else {
+		log.Print("Discord bot is not configured: orders are not sent anywhere")
 	}
 	mux := http.NewServeMux()
 	server.registerAdmin(mux, adminToken)

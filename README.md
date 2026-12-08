@@ -64,8 +64,7 @@ sudoedit /etc/epicerie/api.env
 | `PUBLIC_URL` | Site address, such as `https://epicerie.example.com`. Required with SumUp |
 | `LISTEN_ADDR` | Optional, defaults to `127.0.0.1:8080` |
 | `ADMIN_TOKEN` | Secret for the admin page, 32+ characters (`openssl rand -hex 32`). Empty disables it |
-| `DISCORD_WEBHOOK_URL` | Webhook receiving each order (Discord: channel settings, Integrations, Webhooks). Secret. Empty sends nothing |
-| `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID` | Discord bot, see below. Set both or neither |
+| `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID` | Discord bot that receives the orders, see below. Set both or neither. Empty sends nothing |
 | `DB_PATH` | Set by the systemd unit below. Do not set it here |
 
 Set both SumUp variables or neither. With only one, the API refuses to start.
@@ -111,7 +110,10 @@ The expected status is `204 No Content`.
 ## Discord bot
 
 The bot posts a status message each time the API starts, with a button to close
-or reopen the shop. `/epicerie` shows the state from any channel, and
+or reopen the shop. It also posts each order to that channel, with a
+**Je livre** button. It adds who is delivering and shows a **Livré** button,
+which replaces the whole message with "Commande livrée". The order picture is
+loaded from `PUBLIC_URL`, so it shows only with an `https` address. `/epicerie` shows the state from any channel, and
 `/epicerie action:ouvrir` or `fermer` changes it.
 
 1. On <https://discord.com/developers/applications>, create an application. In
@@ -354,11 +356,9 @@ sudo systemctl restart epicerie-api
 
 ## Known limits
 
-- Orders are not stored. The BDE only receives them through the Discord webhook,
-  with the buyer name and room: limit who can read that channel. If Discord is
-  down, orders are refused.
-- An online order is announced when the payment link is created, before any
-  payment. Check SumUp before delivering.
+- Orders are not stored. The BDE only receives them as Discord messages, with
+  the buyer name and room: limit who can read that channel. If Discord is down,
+  orders are refused. Marking an order delivered erases its details from the message.
 - An online order is sent to the BDE once SumUp reports it paid. SumUp calls
   `PUBLIC_URL/api/sumup/webhook`, so the buyer may close the tab. This needs an
   HTTPS `PUBLIC_URL`; locally, only the button back from SumUp sends the order.

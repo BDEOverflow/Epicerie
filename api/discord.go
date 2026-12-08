@@ -1,86 +1,107 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
-	"os"
+	"log"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+const (
+	takeOrderButton      = "order:take"
+	deliveredOrderButton = "order:delivered"
 )
 
 type orderNotifier interface {
 	NotifyOrder(context.Context, checkoutRequest, int) error
 }
 
-type discordNotifier struct {
-	webhookURL string
-	client     *http.Client
-}
+func (b *shopBot) NotifyOrder(ctx context.Context, order checkoutRequest, totalCents int) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 
-func newDiscordNotifierFromEnv() (orderNotifier, error) {
-	webhookURL := strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL"))
-	if webhookURL == "" {
-		return nil, nil
-	}
-	parsed, err := url.Parse(webhookURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Host != "discord.com" || !strings.HasPrefix(parsed.Path, "/api/webhooks/") {
-		return nil, errors.New("DISCORD_WEBHOOK_URL must be an https://discord.com/api/webhooks/ URL")
-	}
-	return &discordNotifier{webhookURL: webhookURL, client: &http.Client{Timeout: 5 * time.Second}}, nil
-}
-
-func (d *discordNotifier) NotifyOrder(ctx context.Context, order checkoutRequest, totalCents int) error {
-	body, err := json.Marshal(map[string]any{
-		"content": orderMessage(order, totalCents),
-		// a buyer typing @everyone as a room must not ping anyone
-		"allowed_mentions": map[string]any{"parse": []string{}},
-	})
-	if err != nil {
-		return err
-	}
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, d.webhookURL, bytes.NewReader(body))
-	if err != nil {
-		return errors.New("create Discord request")
-	}
-	request.Header.Set("Content-Type", "application/json")
-
-	response, err := d.client.Do(request)
-	if err != nil {
-		// url.Error prints the webhook URL, which is a secret
-		var urlError *url.Error
-		if errors.As(err, &urlError) {
-			err = urlError.Err
-		}
-		return fmt.Errorf("send Discord webhook: %w", err)
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return fmt.Errorf("Discord returned HTTP %d", response.StatusCode)
+	if _, err := b.session.ChannelMessageSendComplex(b.channelID, b.orderCard(order, totalCents), discordgo.WithContext(ctx)); err != nil {
+		return fmt.Errorf("send Discord order: %w", err)
 	}
 	return nil
 }
 
-func orderMessage(order checkoutRequest, totalCents int) string {
-	payment := "espèces à la livraison"
+func (b *shopBot) orderCard(order checkoutRequest, totalCents int) *discordgo.MessageSend {
+	payment := "Espèces à la livraison"
 	if order.PaymentMethod == "online" {
-		payment = "payée en ligne (SumUp)"
+		payment = "Payée en ligne (SumUp)"
+	}
+	var items strings.Builder
+	for _, item := range order.Items {
+		fmt.Fprintf(&items, "**%d ×** %s\n", item.Quantity, catalog[item.ProductID].name)
 	}
 
-	var message strings.Builder
-	fmt.Fprintf(&message, "**Nouvelle commande**\nNom : %s\nSalle : %s\n\n", literal(order.Name), literal(order.Room))
-	for _, item := range order.Items {
-		fmt.Fprintf(&message, "- %d x %s\n", item.Quantity, catalog[item.ProductID].name)
+	embed := &discordgo.MessageEmbed{
+		Title:     "Nouvelle commande",
+		Color:     0xffd200,
+		Timestamp: time.Now().Format(time.RFC3339),
+		Fields: []*discordgo.MessageEmbedField{
+			{Name: "Nom", Value: literal(order.Name), Inline: true},
+			{Name: "Salle", Value: literal(order.Room), Inline: true},
+			{Name: "Commande", Value: items.String()},
+			// splits the integer cents into euros and cents
+			{Name: "Total", Value: fmt.Sprintf("**%d,%02d €**", totalCents/100, totalCents%100), Inline: true},
+			{Name: "Paiement", Value: payment, Inline: true},
+		},
 	}
-	// splits the integer cents into euros and cents
-	fmt.Fprintf(&message, "\nTotal : **%d,%02d €**\nPaiement : %s", totalCents/100, totalCents%100, payment)
-	return message.String()
+	// Discord downloads the picture itself, so it needs a public address
+	if strings.HasPrefix(b.publicURL, "https://") {
+		embed.Image = &discordgo.MessageEmbedImage{URL: b.publicURL + "/order-banner.jpg"}
+	}
+
+	return &discordgo.MessageSend{
+		Embeds:          []*discordgo.MessageEmbed{embed},
+		Components:      oneButton("Je livre", discordgo.PrimaryButton, takeOrderButton),
+		AllowedMentions: noPings(),
+	}
+}
+
+func (b *shopBot) takeOrder(interaction *discordgo.Interaction) *discordgo.InteractionResponse {
+	message := interaction.Message
+	if message == nil || len(message.Embeds) == 0 || interaction.Member == nil || interaction.Member.User == nil {
+		return nil
+	}
+	// two people clicking at once must not overwrite each other
+	courier, _ := b.couriers.LoadOrStore(message.ID, interaction.Member.User.ID)
+	log.Printf("order message %s taken by Discord user %s", message.ID, courier)
+
+	embed := *message.Embeds[0]
+	embed.Fields = append(slices.Clip(embed.Fields), &discordgo.MessageEmbedField{
+		Name:  "Statut",
+		Value: fmt.Sprintf("En cours de livraison par <@%s>", courier),
+	})
+	return updateOrder("", []*discordgo.MessageEmbed{&embed}, oneButton("Livré", discordgo.SuccessButton, deliveredOrderButton))
+}
+
+func deliveredOrder() *discordgo.InteractionResponse {
+	return updateOrder("Commande livrée", []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{})
+}
+
+func updateOrder(content string, embeds []*discordgo.MessageEmbed, components []discordgo.MessageComponent) *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseUpdateMessage,
+		Data: &discordgo.InteractionResponseData{Content: content, Embeds: embeds, Components: components, AllowedMentions: noPings()},
+	}
+}
+
+func oneButton(label string, style discordgo.ButtonStyle, id string) []discordgo.MessageComponent {
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: label, Style: style, CustomID: id},
+	}}}
+}
+
+// a buyer typing @everyone as a room must not ping anyone
+func noPings() *discordgo.MessageAllowedMentions {
+	return &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
 }
 
 // renders buyer input as inline code so it cannot carry links or formatting

@@ -2,13 +2,15 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bwmarrin/discordgo"
 )
+
+var twoRedBullsOrder = checkoutRequest{Name: "Camille", Room: "B12", Items: []checkoutItem{{"red-bull", 2}}}
 
 type testNotifier struct {
 	err    error
@@ -20,42 +22,53 @@ func (n *testNotifier) NotifyOrder(_ context.Context, order checkoutRequest, _ i
 	return n.err
 }
 
-func TestDiscordNotifierSendsOrderWithoutPings(t *testing.T) {
-	var payload struct {
-		Content         string `json:"content"`
-		AllowedMentions struct {
-			Parse []string `json:"parse"`
-		} `json:"allowed_mentions"`
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			t.Error(err)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
-	notifier := &discordNotifier{webhookURL: server.URL, client: server.Client()}
+func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
+	bot := &shopBot{publicURL: "https://shop.example"}
 	order := checkoutRequest{Name: "Camille", Room: "@everyone`", PaymentMethod: "cash", Items: []checkoutItem{{"red-bull", 3}}}
-	if err := notifier.NotifyOrder(context.Background(), order, 450); err != nil {
-		t.Fatal(err)
-	}
+	card := bot.orderCard(order, 450)
 
-	for _, want := range []string{"`Camille`", "`@everyone'`", "- 3 x Red Bull\n", "4,50 €"} {
-		if !strings.Contains(payload.Content, want) {
-			t.Errorf("message misses %q:\n%s", want, payload.Content)
+	var text strings.Builder
+	for _, field := range card.Embeds[0].Fields {
+		text.WriteString(field.Value + "\n")
+	}
+	for _, want := range []string{"`Camille`", "`@everyone'`", "**3 ×** Red Bull", "4,50 €"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("card misses %q:\n%s", want, text.String())
 		}
 	}
-	if payload.AllowedMentions.Parse == nil || len(payload.AllowedMentions.Parse) != 0 {
-		t.Errorf("mentions must be disabled, got %v", payload.AllowedMentions.Parse)
+	if card.AllowedMentions.Parse == nil || len(card.AllowedMentions.Parse) != 0 {
+		t.Errorf("mentions must be disabled, got %v", card.AllowedMentions.Parse)
+	}
+	if card.Embeds[0].Image.URL != "https://shop.example/order-banner.jpg" {
+		t.Errorf("image = %q", card.Embeds[0].Image.URL)
 	}
 }
 
-func TestDiscordErrorsNeverLeakTheWebhookURL(t *testing.T) {
-	notifier := &discordNotifier{webhookURL: "http://127.0.0.1:1/secret-token", client: &http.Client{}}
-	err := notifier.NotifyOrder(context.Background(), checkoutRequest{}, 0)
-	if err == nil || strings.Contains(err.Error(), "secret-token") {
-		t.Fatalf("error = %v", err)
+func TestOrderGoesFromTakenToDelivered(t *testing.T) {
+	bot := &shopBot{guildID: "guild"}
+	card := bot.orderCard(twoRedBullsOrder, 300)
+	click := func(button, user string) *discordgo.InteractionResponseData {
+		return bot.respond(context.Background(), &discordgo.Interaction{
+			Type:    discordgo.InteractionMessageComponent,
+			GuildID: "guild",
+			Data:    discordgo.MessageComponentInteractionData{CustomID: button},
+			Message: &discordgo.Message{ID: "order", Embeds: card.Embeds},
+			Member:  &discordgo.Member{User: &discordgo.User{ID: user}},
+		}).Data
+	}
+	fields := len(card.Embeds[0].Fields)
+
+	for _, user := range []string{"1", "2"} {
+		taken := click(takeOrderButton, user)
+		status := taken.Embeds[0].Fields
+		if len(status) != fields+1 || status[fields].Value != "En cours de livraison par <@1>" {
+			t.Fatalf("fields = %+v", status)
+		}
+	}
+
+	done := click(deliveredOrderButton, "2")
+	if done.Content != "Commande livrée" || len(done.Embeds) != 0 || len(done.Components) != 0 {
+		t.Fatalf("response = %+v", done)
 	}
 }
 

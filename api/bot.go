@@ -41,6 +41,8 @@ type shopBot struct {
 	store     *stockStore
 	channelID string
 	guildID   string
+	publicURL string
+	couriers  sync.Map
 	startedAt time.Time
 
 	mu        sync.Mutex
@@ -157,6 +159,15 @@ func (b *shopBot) status(open bool) ([]*discordgo.MessageEmbed, []discordgo.Mess
 func (b *shopBot) respond(ctx context.Context, interaction *discordgo.Interaction) *discordgo.InteractionResponse {
 	if interaction.GuildID != b.guildID {
 		return nil
+	}
+
+	if interaction.Type == discordgo.InteractionMessageComponent {
+		switch interaction.MessageComponentData().CustomID {
+		case takeOrderButton:
+			return b.takeOrder(interaction)
+		case deliveredOrderButton:
+			return deliveredOrder()
+		}
 	}
 
 	var action string
