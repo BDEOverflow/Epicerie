@@ -126,7 +126,6 @@ func main() {
 		log.Fatal(err)
 	}
 	if bot != nil {
-		bot.publicURL = server.publicURL
 		server.notifier = bot
 		server.onShopChange = bot.refresh
 		go bot.start()

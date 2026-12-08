@@ -112,8 +112,7 @@ The expected status is `204 No Content`.
 The bot posts a status message each time the API starts, with a button to close
 or reopen the shop. It also posts each order to that channel, with a
 **Je livre** button. It adds who is delivering and shows a **Livré** button,
-which replaces the whole message with "Commande livrée". The order picture is
-loaded from `PUBLIC_URL`, so it shows only with an `https` address. `/epicerie` shows the state from any channel, and
+which replaces the whole message with "Commande livrée". `/epicerie` shows the state from any channel, and
 `/epicerie action:ouvrir` or `fermer` changes it.
 
 1. On <https://discord.com/developers/applications>, create an application. In

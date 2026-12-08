@@ -41,7 +41,6 @@ type shopBot struct {
 	store     *stockStore
 	channelID string
 	guildID   string
-	publicURL string
 	couriers  sync.Map
 	startedAt time.Time
 

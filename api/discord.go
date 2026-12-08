@@ -53,11 +53,6 @@ func (b *shopBot) orderCard(order checkoutRequest, totalCents int) *discordgo.Me
 			{Name: "Paiement", Value: payment, Inline: true},
 		},
 	}
-	// Discord downloads the picture itself, so it needs a public address
-	if strings.HasPrefix(b.publicURL, "https://") {
-		embed.Image = &discordgo.MessageEmbedImage{URL: b.publicURL + "/order-banner.jpg"}
-	}
-
 	return &discordgo.MessageSend{
 		Embeds:          []*discordgo.MessageEmbed{embed},
 		Components:      oneButton("Je livre", discordgo.PrimaryButton, takeOrderButton),

@@ -23,7 +23,7 @@ func (n *testNotifier) NotifyOrder(_ context.Context, order checkoutRequest, _ i
 }
 
 func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
-	bot := &shopBot{publicURL: "https://shop.example"}
+	bot := &shopBot{}
 	order := checkoutRequest{Name: "Camille", Room: "@everyone`", PaymentMethod: "cash", Items: []checkoutItem{{"red-bull", 3}}}
 	card := bot.orderCard(order, 450)
 
@@ -38,9 +38,6 @@ func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
 	}
 	if card.AllowedMentions.Parse == nil || len(card.AllowedMentions.Parse) != 0 {
 		t.Errorf("mentions must be disabled, got %v", card.AllowedMentions.Parse)
-	}
-	if card.Embeds[0].Image.URL != "https://shop.example/order-banner.jpg" {
-		t.Errorf("image = %q", card.Embeds[0].Image.URL)
 	}
 }
 
