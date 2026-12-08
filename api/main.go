@@ -28,6 +28,7 @@ var catalog = map[string]product{
 	"kinder-bueno-white":     {name: "Kinder Bueno White", priceCents: 100},
 	"madeleine":              {name: "Madeleines", priceCents: 100},
 	"haribo":                 {name: "Haribo", priceCents: 100},
+	"chips":                  {name: "Chips", priceCents: 100},
 	"m-and-ms":               {name: "M&Ms", priceCents: 100},
 	"coca-cola":              {name: "Coca-Cola", priceCents: 100},
 	"oasis-tropical":         {name: "Oasis Tropical", priceCents: 100},

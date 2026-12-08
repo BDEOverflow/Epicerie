@@ -38,6 +38,15 @@ export const products: Product[] = [
     imageAlt: 'Bonbons gelifies colores',
   },
   {
+    id: 'chips',
+    name: 'Chips',
+    priceCents: 100,
+    category: 'snacks',
+    detail: 'les deux',
+    image: '/products/chips.jpeg',
+    imageAlt: 'Deux paquets de chips',
+  },
+  {
     id: 'm-and-ms',
     name: 'M&Ms',
     priceCents: 100,
