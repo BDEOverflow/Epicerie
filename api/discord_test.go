@@ -44,12 +44,13 @@ func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
 func TestOrderGoesFromTakenToDelivered(t *testing.T) {
 	bot := &shopBot{guildID: "guild"}
 	card := bot.orderCard(twoRedBullsOrder, 300)
+	shown := card.Embeds
 	click := func(button, user string) *discordgo.InteractionResponseData {
 		return bot.respond(context.Background(), &discordgo.Interaction{
 			Type:    discordgo.InteractionMessageComponent,
 			GuildID: "guild",
 			Data:    discordgo.MessageComponentInteractionData{CustomID: button},
-			Message: &discordgo.Message{ID: "order", Embeds: card.Embeds},
+			Message: &discordgo.Message{ID: "order", Embeds: shown},
 			Member:  &discordgo.Member{User: &discordgo.User{ID: user}},
 		}).Data
 	}
@@ -62,9 +63,10 @@ func TestOrderGoesFromTakenToDelivered(t *testing.T) {
 			t.Fatalf("fields = %+v", status)
 		}
 	}
+	shown = click(takeOrderButton, "1").Embeds
 
 	done := click(deliveredOrderButton, "2")
-	if done.Content != "Commande livrée" || len(done.Embeds) != 0 || len(done.Components) != 0 {
+	if done.Content != "Commande de `Camille` livrée par <@1>" || len(done.Embeds) != 0 || len(done.Components) != 0 {
 		t.Fatalf("response = %+v", done)
 	}
 }

@@ -14,6 +14,10 @@ import (
 const (
 	takeOrderButton      = "order:take"
 	deliveredOrderButton = "order:delivered"
+
+	buyerField    = "Nom"
+	statusField   = "Statut"
+	courierPrefix = "En cours de livraison par "
 )
 
 type orderNotifier interface {
@@ -45,7 +49,7 @@ func (b *shopBot) orderCard(order checkoutRequest, totalCents int) *discordgo.Me
 		Color:     0xffd200,
 		Timestamp: time.Now().Format(time.RFC3339),
 		Fields: []*discordgo.MessageEmbedField{
-			{Name: "Nom", Value: literal(order.Name), Inline: true},
+			{Name: buyerField, Value: literal(order.Name), Inline: true},
 			{Name: "Salle", Value: literal(order.Room), Inline: true},
 			{Name: "Commande", Value: items.String()},
 			// splits the integer cents into euros and cents
@@ -71,14 +75,23 @@ func (b *shopBot) takeOrder(interaction *discordgo.Interaction) *discordgo.Inter
 
 	embed := *message.Embeds[0]
 	embed.Fields = append(slices.Clip(embed.Fields), &discordgo.MessageEmbedField{
-		Name:  "Statut",
-		Value: fmt.Sprintf("En cours de livraison par <@%s>", courier),
+		Name:  statusField,
+		Value: fmt.Sprintf("%s<@%s>", courierPrefix, courier),
 	})
 	return updateOrder("", []*discordgo.MessageEmbed{&embed}, oneButton("Livré", discordgo.SuccessButton, deliveredOrderButton))
 }
 
-func deliveredOrder() *discordgo.InteractionResponse {
-	return updateOrder("Commande livrée", []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{})
+// reads the names back from the card, which survives an API restart
+func deliveredOrder(interaction *discordgo.Interaction) *discordgo.InteractionResponse {
+	if interaction.Message == nil || len(interaction.Message.Embeds) == 0 {
+		return nil
+	}
+	values := map[string]string{}
+	for _, field := range interaction.Message.Embeds[0].Fields {
+		values[field.Name] = field.Value
+	}
+	content := fmt.Sprintf("Commande de %s livrée par %s", values[buyerField], strings.TrimPrefix(values[statusField], courierPrefix))
+	return updateOrder(content, []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{})
 }
 
 func updateOrder(content string, embeds []*discordgo.MessageEmbed, components []discordgo.MessageComponent) *discordgo.InteractionResponse {

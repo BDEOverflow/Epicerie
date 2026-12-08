@@ -112,7 +112,8 @@ The expected status is `204 No Content`.
 The bot posts a status message each time the API starts, with a button to close
 or reopen the shop. It also posts each order to that channel, with a
 **Je livre** button. It adds who is delivering and shows a **Livré** button,
-which replaces the whole message with "Commande livrée". `/epicerie` shows the state from any channel, and
+which replaces the whole message with one line naming the buyer and who
+delivered. `/epicerie` shows the state from any channel, and
 `/epicerie action:ouvrir` or `fermer` changes it.
 
 1. On <https://discord.com/developers/applications>, create an application. In
@@ -357,7 +358,7 @@ sudo systemctl restart epicerie-api
 
 - Orders are not stored. The BDE only receives them as Discord messages, with
   the buyer name and room: limit who can read that channel. If Discord is down,
-  orders are refused. Marking an order delivered erases its details from the message.
+  orders are refused. Marking an order delivered erases its details except the buyer and courier.
 - An online order is sent to the BDE once SumUp reports it paid. SumUp calls
   `PUBLIC_URL/api/sumup/webhook`, so the buyer may close the tab. This needs an
   HTTPS `PUBLIC_URL`; locally, only the button back from SumUp sends the order.

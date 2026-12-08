@@ -20,7 +20,7 @@ The frontend keeps the basket in `localStorage` and the checkout fields in
 memory. The basket is emptied once the API accepts the order. There are no
 accounts, and the server stores no customer details. The database holds stock
 movements only. `api/discord.go` has the bot post each order, with the buyer name and
-room, shows who took it, and erases the details once it is delivered.
+room, shows who took it, and keeps only the buyer and courier once it is delivered.
 
 ## Price and checkout flow
 

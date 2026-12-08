@@ -165,7 +165,7 @@ func (b *shopBot) respond(ctx context.Context, interaction *discordgo.Interactio
 		case takeOrderButton:
 			return b.takeOrder(interaction)
 		case deliveredOrderButton:
-			return deliveredOrder()
+			return deliveredOrder(interaction)
 		}
 	}
 
