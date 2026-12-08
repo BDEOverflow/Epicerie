@@ -61,6 +61,7 @@ sudoedit /etc/epicerie/api.env
 |---|---|
 | `SUMUP_API_KEY` | SumUp API key. Secret: never commit it or put it in frontend code |
 | `SUMUP_MERCHANT_CODE` | SumUp merchant code |
+| `PUBLIC_URL` | Site address, such as `https://epicerie.example.com`. Required with SumUp |
 | `LISTEN_ADDR` | Optional, defaults to `127.0.0.1:8080` |
 | `ADMIN_TOKEN` | Secret for the admin page, 32+ characters (`openssl rand -hex 32`). Empty disables it |
 | `DISCORD_WEBHOOK_URL` | Webhook receiving each order (Discord: channel settings, Integrations, Webhooks). Secret. Empty sends nothing |
@@ -197,6 +198,14 @@ server {
         limit_req_status 429;
         error_page 429 @rate_limited;
         client_max_body_size 16k;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
+    location = /api/checkout/confirm {
+        limit_req zone=checkout burst=20 nodelay;
+        client_max_body_size 1k;
 
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
@@ -343,10 +352,13 @@ sudo systemctl restart epicerie-api
   down, orders are refused.
 - An online order is announced when the payment link is created, before any
   payment. Check SumUp before delivering.
-- An online order takes its stock when the payment link is created. If the buyer
-  never pays, put it back with `stock add`.
-- Online payments are not verified. A return from SumUp does not prove that the
-  payment succeeded: check it in the SumUp dashboard.
+- An online order is sent to the BDE when the buyer comes back from SumUp, using
+  the button on the SumUp success page. A buyer who pays and closes the tab is
+  never announced: check SumUp if someone complains.
+- That return is trusted. Nothing asks SumUp whether the payment succeeded, so a
+  buyer who reads the return address could skip paying.
+- An online order holds its stock for one hour. Without a return, the stock comes
+  back and the order is forgotten.
 
 ## Run locally
 

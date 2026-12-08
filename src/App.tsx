@@ -5,7 +5,9 @@ import type { Page } from './navigation'
 import { CheckoutPage } from './pages/CheckoutPage'
 import { ConfirmationPage } from './pages/ConfirmationPage'
 import { HomePage } from './pages/HomePage'
+import { PaymentReturnPage } from './pages/PaymentReturnPage'
 import { loadCart, saveCart } from './storedCart'
+import { usePaymentReturn } from './usePaymentReturn'
 import { useShopOpen } from './useShopOpen'
 import { useStock } from './useStock'
 import './App.css'
@@ -24,6 +26,14 @@ function App() {
   const [cart, setCart] = useState<Cart>(loadCart)
   const [name, setName] = useState('')
   const [room, setRoom] = useState('')
+  const [paid, setPaid] = useState(false)
+  const payment = usePaymentReturn((order) => {
+    setName(order.name)
+    setRoom(order.room)
+    setCart({})
+    setPaid(true)
+    setPage('confirmation')
+  })
 
   const [stock, refreshStock] = useStock(page)
   const [shopOpen, refreshShop] = useShopOpen(page)
@@ -76,6 +86,7 @@ function App() {
   }
 
   function completeOrder() {
+    setPaid(false)
     setCart({})
     navigate('confirmation')
   }
@@ -85,8 +96,11 @@ function App() {
     refreshShop()
   }
 
+  if (payment.pending)
+    return <PaymentReturnPage error={payment.error} />
+
   if (page === 'confirmation')
-    return <ConfirmationPage name={name} room={room} onNavigate={navigate} />
+    return <ConfirmationPage name={name} room={room} paid={paid} onNavigate={navigate} />
 
   if (page === 'checkout') {
     return (
@@ -102,8 +116,6 @@ function App() {
         onRoomChange={setRoom}
         onQuantityChange={updateQuantity}
         onOrderAccepted={completeOrder}
-        // written at once: the redirect to SumUp leaves before React could save
-        onOrderSentToPayment={() => saveCart({})}
         onNavigate={navigate}
       />
     )

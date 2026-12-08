@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS stock_movements (
 	created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS stock_movements_product ON stock_movements (product_id);
+CREATE TABLE IF NOT EXISTS held_orders (
+	token      TEXT    PRIMARY KEY,
+	payload    TEXT    NOT NULL,
+	expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS shop (
 	id   INTEGER PRIMARY KEY CHECK (id = 1),
 	open INTEGER NOT NULL CHECK (open IN (0, 1))

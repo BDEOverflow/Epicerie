@@ -44,9 +44,6 @@ When changing a price, update both catalogs in the same change.
 
 ## Payment changes
 
-The current SumUp integration only creates a hosted checkout and redirects the
-browser to it. Do not treat returning to the site as proof of payment. To
-confirm payments, add server-side status verification or a verified webhook
-flow before displaying a paid/fulfilled state. Keep the no-persistence
-requirement in mind when deciding how checkout references and delivery details
-will be handled.
+SumUp sends the buyer back to the site and that return is trusted as payment, by
+choice. To verify payments, store the SumUp checkout ID with the held order and
+check its status in `handleConfirm` before sending the order.

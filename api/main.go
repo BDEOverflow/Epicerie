@@ -53,6 +53,8 @@ type paymentLinkRequest struct {
 	AmountCents int
 	Currency    string
 	Description string
+	RedirectURL string
+	ValidUntil  time.Time
 }
 
 type paymentLinkProvider interface {
@@ -60,6 +62,7 @@ type paymentLinkProvider interface {
 }
 
 type checkoutServer struct {
+	publicURL       string
 	onShopChange    func()
 	notifier        orderNotifier
 	stock           *stockStore
@@ -119,10 +122,16 @@ func main() {
 		go bot.start()
 		defer bot.session.Close()
 	}
+	if paymentProvider != nil {
+		if server.publicURL, err = publicURLFromEnv(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	mux := http.NewServeMux()
 	server.registerAdmin(mux, adminToken)
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/api/checkout", server.handleCheckout)
+	mux.HandleFunc("POST /api/checkout/confirm", server.handleConfirm)
 	mux.HandleFunc("/api/stock", server.handleStock)
 	mux.HandleFunc("GET /api/shop", server.handleShop)
 
@@ -161,6 +170,7 @@ func (s *checkoutServer) handleStock(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "Méthode non autorisée.")
 		return
 	}
+	s.releaseExpired(r.Context())
 	levels, err := s.stock.levels(r.Context())
 	if err != nil {
 		log.Printf("read stock: %v", err)
@@ -234,6 +244,7 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	s.releaseExpired(r.Context())
 	orderRef, err := newCheckoutReference()
 	if err != nil {
 		log.Printf("generate order reference: %v", err)
@@ -251,24 +262,30 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if request.PaymentMethod == "online" {
+		held := heldOrder{Order: request, TotalCents: total}
+		if err := s.stock.holdOrder(r.Context(), orderRef, held, time.Now().Add(holdDuration)); err != nil {
+			log.Printf("hold order: %v", err)
+			s.releaseStock(request.Items, orderRef)
+			writeError(w, http.StatusInternalServerError, "Impossible de préparer la commande.")
+			return
+		}
 		paymentURL, err := s.paymentProvider.CreatePaymentLink(r.Context(), paymentLinkRequest{
 			AmountCents: total,
 			Currency:    "EUR",
 			Description: "Commande snacks et boissons",
+			RedirectURL: s.publicURL + "/?commande=" + url.QueryEscape(orderRef),
+			ValidUntil:  time.Now().Add(paymentWindow),
 		})
 		if err != nil {
 			log.Printf("SumUp checkout creation failed: %v", err)
-			s.releaseStock(request.Items, orderRef)
+			s.cancelHeldOrder(request.Items, orderRef)
 			writeError(w, http.StatusBadGateway, "Impossible de créer le lien de paiement.")
 			return
 		}
 		parsedURL, err := url.ParseRequestURI(paymentURL)
 		if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" || parsedURL.User != nil {
-			s.releaseStock(request.Items, orderRef)
+			s.cancelHeldOrder(request.Items, orderRef)
 			writeError(w, http.StatusBadGateway, "Le fournisseur a renvoyé un lien de paiement invalide.")
-			return
-		}
-		if !s.notifyOrder(w, r, request, total, orderRef) {
 			return
 		}
 		writeJSON(w, http.StatusOK, checkoutResponse{
@@ -300,6 +317,14 @@ func (s *checkoutServer) notifyOrder(w http.ResponseWriter, r *http.Request, ord
 		return false
 	}
 	return true
+}
+
+func (s *checkoutServer) cancelHeldOrder(items []checkoutItem, orderRef string) {
+	if _, err := s.stock.claimOrder(context.Background(), orderRef); err != nil {
+		log.Printf("cancel order %s: %v", orderRef, err)
+		return
+	}
+	s.releaseStock(items, orderRef)
 }
 
 func (s *checkoutServer) releaseStock(items []checkoutItem, orderRef string) {

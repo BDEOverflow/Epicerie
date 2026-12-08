@@ -70,7 +70,7 @@ func (d *discordNotifier) NotifyOrder(ctx context.Context, order checkoutRequest
 func orderMessage(order checkoutRequest, totalCents int) string {
 	payment := "espèces à la livraison"
 	if order.PaymentMethod == "online" {
-		payment = "en ligne, **à vérifier dans SumUp avant de livrer**"
+		payment = "payée en ligne (SumUp)"
 	}
 
 	var message strings.Builder

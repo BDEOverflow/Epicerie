@@ -34,6 +34,8 @@ type sumUpCreateCheckoutRequest struct {
 	Currency          string  `json:"currency"`
 	MerchantCode      string  `json:"merchant_code"`
 	Description       string  `json:"description"`
+	RedirectURL       string  `json:"redirect_url,omitempty"`
+	ValidUntil        string  `json:"valid_until,omitempty"`
 	HostedCheckout    struct {
 		Enabled bool `json:"enabled"`
 	} `json:"hosted_checkout"`
@@ -76,8 +78,12 @@ func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLi
 		Currency:          request.Currency,
 		MerchantCode:      p.merchantCode,
 		Description:       request.Description,
+		RedirectURL:       request.RedirectURL,
 	}
 	payload.HostedCheckout.Enabled = true
+	if !request.ValidUntil.IsZero() {
+		payload.ValidUntil = request.ValidUntil.UTC().Format(time.RFC3339)
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("encode SumUp checkout: %w", err)

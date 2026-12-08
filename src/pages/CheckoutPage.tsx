@@ -20,7 +20,6 @@ type Props = {
   onRoomChange: (room: string) => void
   onQuantityChange: (productId: string, change: number) => void
   onOrderAccepted: () => void
-  onOrderSentToPayment: () => void
   onNavigate: (page: Page) => void
 }
 
@@ -36,7 +35,6 @@ export function CheckoutPage({
   onRoomChange,
   onQuantityChange,
   onOrderAccepted,
-  onOrderSentToPayment,
   onNavigate,
 }: Props) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
@@ -55,12 +53,10 @@ export function CheckoutPage({
     try {
       const paymentURL = await placeOrder({ name, room, paymentMethod, items: cartItems })
 
-      if (paymentURL) {
-        onOrderSentToPayment()
+      if (paymentURL)
         window.location.assign(paymentURL)
-      } else {
+      else
         onOrderAccepted()
-      }
     } catch (error) {
       onOrderRefused()
       setCheckoutError(
