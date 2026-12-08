@@ -15,12 +15,32 @@ import (
 const (
 	openShopButton  = "shop:open"
 	closeShopButton = "shop:close"
+
+	shopCommandName = "epicerie"
+	actionOption    = "action"
+	openAction      = "ouvrir"
+	closeAction     = "fermer"
 )
+
+var shopCommand = &discordgo.ApplicationCommand{
+	Name:        shopCommandName,
+	Description: "Voir, ouvrir ou fermer la boutique",
+	Options: []*discordgo.ApplicationCommandOption{{
+		Type:        discordgo.ApplicationCommandOptionString,
+		Name:        actionOption,
+		Description: "Laisser vide pour voir l’état",
+		Choices: []*discordgo.ApplicationCommandOptionChoice{
+			{Name: openAction, Value: openAction},
+			{Name: closeAction, Value: closeAction},
+		},
+	}},
+}
 
 type shopBot struct {
 	session   *discordgo.Session
 	store     *stockStore
 	channelID string
+	guildID   string
 	startedAt time.Time
 
 	mu        sync.Mutex
@@ -49,6 +69,13 @@ func newShopBotFromEnv(store *stockStore) (*shopBot, error) {
 
 // the shop must keep selling when Discord is unreachable, so failures are only logged
 func (b *shopBot) start() {
+	channel, err := b.session.Channel(b.channelID)
+	if err != nil {
+		log.Printf("read Discord channel: %v", err)
+		return
+	}
+	b.guildID = channel.GuildID
+
 	b.session.AddHandler(func(session *discordgo.Session, event *discordgo.InteractionCreate) {
 		response := b.respond(context.Background(), event.Interaction)
 		if response == nil {
@@ -61,6 +88,10 @@ func (b *shopBot) start() {
 	if err := b.session.Open(); err != nil {
 		log.Printf("connect Discord bot: %v", err)
 		return
+	}
+	// registered on this server only, where it shows up at once
+	if _, err := b.session.ApplicationCommandCreate(b.session.State.User.ID, b.guildID, shopCommand); err != nil {
+		log.Printf("register /%s: %v", shopCommandName, err)
 	}
 	b.announce()
 }
@@ -121,33 +152,68 @@ func (b *shopBot) status(open bool) ([]*discordgo.MessageEmbed, []discordgo.Mess
 	}
 }
 
-// respond applies a button click and returns what Discord should show, or nil to ignore it.
-// Anyone in the channel may click: the Discord server is private to the shop team.
+// respond handles a command or button click and returns what Discord should show, or nil to ignore it.
+// Anyone on the server may use them: it is private to the shop team.
 func (b *shopBot) respond(ctx context.Context, interaction *discordgo.Interaction) *discordgo.InteractionResponse {
-	if interaction.Type != discordgo.InteractionMessageComponent || interaction.ChannelID != b.channelID {
-		return nil
-	}
-	// each button names the state it wants, so clicking an old message cannot flip it back
-	id := interaction.MessageComponentData().CustomID
-	if id != openShopButton && id != closeShopButton {
+	if interaction.GuildID != b.guildID {
 		return nil
 	}
 
-	open := id == openShopButton
-	if err := b.store.setOpen(ctx, open); err != nil {
-		log.Printf("set shop state from Discord: %v", err)
-		return &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseChannelMessageWithSource,
-			Data: &discordgo.InteractionResponseData{Content: "Modification impossible.", Flags: discordgo.MessageFlagsEphemeral},
+	var action string
+	var responseType discordgo.InteractionResponseType
+	switch interaction.Type {
+	case discordgo.InteractionMessageComponent:
+		responseType = discordgo.InteractionResponseUpdateMessage
+		// each button names the state it wants, so clicking an old message cannot flip it back
+		switch interaction.MessageComponentData().CustomID {
+		case openShopButton:
+			action = openAction
+		case closeShopButton:
+			action = closeAction
+		default:
+			return nil
 		}
-	}
-	if interaction.Member != nil && interaction.Member.User != nil {
-		log.Printf("shop open=%t set from Discord by user %s", open, interaction.Member.User.ID)
+	case discordgo.InteractionApplicationCommand:
+		responseType = discordgo.InteractionResponseChannelMessageWithSource
+		command := interaction.ApplicationCommandData()
+		if command.Name != shopCommandName {
+			return nil
+		}
+		for _, option := range command.Options {
+			if option.Name == actionOption {
+				action = option.StringValue()
+			}
+		}
+	default:
+		return nil
 	}
 
+	if action == openAction || action == closeAction {
+		if err := b.store.setOpen(ctx, action == openAction); err != nil {
+			log.Printf("set shop state from Discord: %v", err)
+			return failedReply()
+		}
+		if interaction.Member != nil && interaction.Member.User != nil {
+			log.Printf("shop action %q from Discord user %s", action, interaction.Member.User.ID)
+		}
+		go b.refresh()
+	}
+
+	open, err := b.store.isOpen(ctx)
+	if err != nil {
+		log.Printf("read shop state: %v", err)
+		return failedReply()
+	}
 	embeds, components := b.status(open)
 	return &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseUpdateMessage,
+		Type: responseType,
 		Data: &discordgo.InteractionResponseData{Embeds: embeds, Components: components},
+	}
+}
+
+func failedReply() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: "Action impossible.", Flags: discordgo.MessageFlagsEphemeral},
 	}
 }

@@ -110,19 +110,27 @@ The expected status is `204 No Content`.
 ## Discord bot
 
 The bot posts a status message each time the API starts, with a button to close
-or reopen the shop.
+or reopen the shop. `/epicerie` shows the state from any channel, and
+`/epicerie action:ouvrir` or `fermer` changes it.
 
 1. On <https://discord.com/developers/applications>, create an application. In
    **Bot**, copy the token. It is a secret.
-2. In **OAuth2 > URL Generator**, pick the `bot` scope with **View Channels**,
-   **Send Messages** and **Embed Links**, then open the URL to invite the bot.
+2. Copy the **Application ID** from **General Information**, replace
+   `APPLICATION_ID` in this URL, and open it to invite the bot:
+
+   ```text
+   https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=19456
+   ```
+
+   `19456` grants **View Channels**, **Send Messages** and **Embed Links**. If
+   the channel is private, also give the bot access to it.
 3. In Discord, enable **Settings > Advanced > Developer Mode**, then right-click
    the channel and **Copy Channel ID**.
 4. Set both variables and restart the API.
 
-Anyone who can see the channel can use the button, so keep it on a server private
-to the shop team. The bot opens an outgoing connection, so nginx needs no change.
-It does not announce a stop or a crash.
+Anyone on the server can use the command and the button, so keep the bot on a
+server private to the shop team. The bot opens an outgoing connection, so nginx
+needs no change. It does not announce a stop or a crash.
 
 ## Manage the stock
 
