@@ -1,3 +1,8 @@
+@layer theme, base, components, utilities;
+/* no preflight: App.css relies on browser defaults */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
 :root {
   font-family: 'Avenir Next', Avenir, 'Segoe UI', sans-serif;
   color: #f8fff8;
@@ -17,48 +22,50 @@
   --muted: #a8c0b3;
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-html {
-  min-width: 320px;
-  scroll-behavior: smooth;
-}
+  html {
+    min-width: 320px;
+    scroll-behavior: smooth;
+  }
 
-body {
-  min-width: 320px;
-  margin: 0;
-  background: var(--forest);
-}
+  body {
+    min-width: 320px;
+    margin: 0;
+    background: var(--forest);
+  }
 
-button,
-input {
-  font: inherit;
-}
+  button,
+  input {
+    font: inherit;
+  }
 
-button,
-a {
-  -webkit-tap-highlight-color: transparent;
-}
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
 
-button {
-  color: inherit;
-}
+  button {
+    color: inherit;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 
-button:focus-visible,
-a:focus-visible,
-input:focus-visible {
-  outline: 3px solid #85ffc0;
-  outline-offset: 3px;
-}
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible {
+    outline: 3px solid #85ffc0;
+    outline-offset: 3px;
+  }
 
-::selection {
-  color: var(--forest-dark);
-  background: var(--mint-bright);
+  ::selection {
+    color: var(--forest-dark);
+    background: var(--mint-bright);
+  }
 }
