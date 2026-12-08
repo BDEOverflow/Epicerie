@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"mime"
 	"net/http"
@@ -24,7 +25,16 @@ const (
 type heldOrder struct {
 	Order      checkoutRequest `json:"order"`
 	TotalCents int             `json:"total_cents"`
+	CheckoutID string          `json:"checkout_id"`
+	// a sent order is kept until it expires, so the returning buyer still gets their page
+	Sent bool `json:"sent"`
 }
+
+var (
+	errUnknownOrder = errors.New("unknown order")
+	errNotPaid      = errors.New("order not paid")
+	errNotSent      = errors.New("order not sent")
+)
 
 type confirmedOrder struct {
 	Name string `json:"name"`
@@ -45,18 +55,39 @@ func (s *stockStore) holdOrder(ctx context.Context, token string, held heldOrder
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO held_orders (token, payload, expires_at) VALUES (?, ?, ?)`, token, payload, expiresAt.Unix())
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO held_orders (token, payload, expires_at) VALUES (?, ?, ?)
+		ON CONFLICT (token) DO UPDATE SET payload = excluded.payload, expires_at = excluded.expires_at`,
+		token, string(payload), expiresAt.Unix())
 	return err
 }
 
-// claimOrder removes the order while reading it, so it can only be sent once
-func (s *stockStore) claimOrder(ctx context.Context, token string) (heldOrder, error) {
+func (s *stockStore) heldOrder(ctx context.Context, token string) (heldOrder, time.Time, error) {
 	var held heldOrder
 	var payload []byte
-	if err := s.db.QueryRowContext(ctx, `DELETE FROM held_orders WHERE token = ? RETURNING payload`, token).Scan(&payload); err != nil {
-		return held, err
+	var expiresAt int64
+	err := s.db.QueryRowContext(ctx, `SELECT payload, expires_at FROM held_orders WHERE token = ?`, token).Scan(&payload, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return held, time.Time{}, errUnknownOrder
 	}
-	return held, json.Unmarshal(payload, &held)
+	if err != nil {
+		return held, time.Time{}, err
+	}
+	return held, time.Unix(expiresAt, 0), json.Unmarshal(payload, &held)
+}
+
+func (s *stockStore) orderToken(ctx context.Context, checkoutID string) (string, error) {
+	var token string
+	err := s.db.QueryRowContext(ctx, `SELECT token FROM held_orders WHERE json_extract(payload, '$.checkout_id') = ?`, checkoutID).Scan(&token)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errUnknownOrder
+	}
+	return token, err
+}
+
+func (s *stockStore) dropOrder(ctx context.Context, token string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM held_orders WHERE token = ?`, token)
+	return err
 }
 
 // releaseExpired gives back the stock of payments nobody finished and forgets the buyer
@@ -85,6 +116,9 @@ func (s *stockStore) releaseExpired(ctx context.Context, now time.Time) error {
 		if err := json.Unmarshal(payload, &held); err != nil {
 			return err
 		}
+		if held.Sent {
+			continue
+		}
 		if err := s.move(ctx, held.Order.Items, "release", token); err != nil {
 			return err
 		}
@@ -98,43 +132,101 @@ func (s *checkoutServer) releaseExpired(ctx context.Context) {
 	}
 }
 
-// the return from SumUp is trusted as proof of payment, nothing is checked with SumUp
-func (s *checkoutServer) handleConfirm(w http.ResponseWriter, r *http.Request) {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		writeError(w, http.StatusUnsupportedMediaType, "Le format JSON est requis.")
-		return
+// settle announces an online order once SumUp says it is paid, whoever asks first
+func (s *checkoutServer) settle(ctx context.Context, token string) (heldOrder, error) {
+	// the webhook and the returning buyer often arrive together
+	s.settling.Lock()
+	defer s.settling.Unlock()
+
+	held, expiresAt, err := s.stock.heldOrder(ctx, token)
+	if err != nil || held.Sent {
+		return held, err
 	}
+	if s.paymentProvider == nil {
+		return held, errNotPaid
+	}
+	paid, err := s.paymentProvider.IsPaid(ctx, held.CheckoutID)
+	if err != nil {
+		return held, fmt.Errorf("check payment: %w", err)
+	}
+	if !paid {
+		return held, errNotPaid
+	}
+
+	if s.notifier != nil {
+		if err := s.notifier.NotifyOrder(ctx, held.Order, held.TotalCents); err != nil {
+			// the buyer has paid: keep the order for a retry
+			if holdError := s.stock.holdOrder(ctx, token, held, time.Now().Add(24*time.Hour)); holdError != nil {
+				log.Printf("keep order %s: %v", token, holdError)
+			}
+			return held, fmt.Errorf("%w: %w", errNotSent, err)
+		}
+	}
+	held.Sent = true
+	return held, s.stock.holdOrder(ctx, token, held, expiresAt)
+}
+
+func (s *checkoutServer) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Token string `json:"token"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&request); err != nil || request.Token == "" {
-		writeError(w, http.StatusBadRequest, "La requête est invalide.")
+	if !decodeSmallJSON(w, r, &request) {
 		return
 	}
 
 	s.releaseExpired(r.Context())
-	held, err := s.stock.claimOrder(r.Context(), request.Token)
-	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Commande déjà transmise ou expirée. Si tu as payé sans être livré, contacte le BDE.")
+	held, err := s.settle(context.WithoutCancel(r.Context()), request.Token)
+	switch {
+	case errors.Is(err, errUnknownOrder):
+		writeError(w, http.StatusNotFound, "Commande expirée. Si tu as payé sans être livré, contacte le BDE.")
+	case errors.Is(err, errNotPaid):
+		writeError(w, http.StatusPaymentRequired, "Paiement pas encore confirmé. Réessaie dans un instant.")
+	case err != nil:
+		log.Printf("confirm order: %v", err)
+		writeError(w, http.StatusBadGateway, "Impossible de confirmer la commande. Réessaie dans un instant.")
+	default:
+		writeJSON(w, http.StatusOK, confirmedOrder{Name: held.Order.Name, Room: held.Order.Room})
+	}
+}
+
+// SumUp does not sign these calls, so the body only says which checkout to look up
+func (s *checkoutServer) handleSumUpWebhook(w http.ResponseWriter, r *http.Request) {
+	var event struct {
+		EventType string `json:"event_type"`
+		ID        string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&event); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if err != nil {
-		log.Printf("claim order %s: %v", request.Token, err)
-		writeError(w, http.StatusInternalServerError, "Impossible de confirmer la commande. Recharge la page.")
+	if event.EventType != "CHECKOUT_STATUS_CHANGED" || event.ID == "" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
-	if s.notifier != nil {
-		if err := s.notifier.NotifyOrder(context.WithoutCancel(r.Context()), held.Order, held.TotalCents); err != nil {
-			log.Printf("notify order %s: %v", request.Token, err)
-			// the buyer has paid: keep the order for a retry
-			if err := s.stock.holdOrder(context.WithoutCancel(r.Context()), request.Token, held, time.Now().Add(24*time.Hour)); err != nil {
-				log.Printf("keep order %s: %v", request.Token, err)
-			}
-			writeError(w, http.StatusBadGateway, "La commande n’a pas pu être transmise au BDE. Recharge la page.")
-			return
-		}
+	ctx := context.WithoutCancel(r.Context())
+	token, err := s.stock.orderToken(ctx, event.ID)
+	if err == nil {
+		_, err = s.settle(ctx, token)
 	}
-	writeJSON(w, http.StatusOK, confirmedOrder{Name: held.Order.Name, Room: held.Order.Room})
+	if err != nil && !errors.Is(err, errUnknownOrder) && !errors.Is(err, errNotPaid) {
+		log.Printf("SumUp webhook: %v", err)
+		// anything but a 2xx makes SumUp try again
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func decodeSmallJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "Le format JSON est requis.")
+		return false
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(target); err != nil {
+		writeError(w, http.StatusBadRequest, "La requête est invalide.")
+		return false
+	}
+	return true
 }

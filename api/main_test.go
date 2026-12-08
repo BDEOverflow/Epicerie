@@ -142,9 +142,14 @@ func sendCheckout(t *testing.T, server *checkoutServer, body string) *httptest.R
 type testPaymentProvider struct {
 	paymentURL string
 	request    paymentLinkRequest
+	paid       bool
 }
 
-func (p *testPaymentProvider) CreatePaymentLink(_ context.Context, request paymentLinkRequest) (string, error) {
+func (p *testPaymentProvider) CreatePaymentLink(_ context.Context, request paymentLinkRequest) (paymentLink, error) {
 	p.request = request
-	return p.paymentURL, nil
+	return paymentLink{ID: "checkout-1", URL: p.paymentURL}, nil
+}
+
+func (p *testPaymentProvider) IsPaid(_ context.Context, checkoutID string) (bool, error) {
+	return p.paid && checkoutID == "checkout-1", nil
 }

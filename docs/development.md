@@ -44,6 +44,6 @@ When changing a price, update both catalogs in the same change.
 
 ## Payment changes
 
-SumUp sends the buyer back to the site and that return is trusted as payment, by
-choice. To verify payments, store the SumUp checkout ID with the held order and
-check its status in `handleConfirm` before sending the order.
+Only `settle` in `api/orders.go` announces an online order, after `IsPaid`
+confirms it with SumUp. Keep that the single path: neither the return to the site
+nor a webhook call proves a payment.

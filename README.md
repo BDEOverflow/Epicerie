@@ -211,6 +211,13 @@ server {
         proxy_set_header Host $host;
     }
 
+    location = /api/sumup/webhook {
+        client_max_body_size 4k;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
     location = /api/stock {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
@@ -352,11 +359,10 @@ sudo systemctl restart epicerie-api
   down, orders are refused.
 - An online order is announced when the payment link is created, before any
   payment. Check SumUp before delivering.
-- An online order is sent to the BDE when the buyer comes back from SumUp, using
-  the button on the SumUp success page. A buyer who pays and closes the tab is
-  never announced: check SumUp if someone complains.
-- That return is trusted. Nothing asks SumUp whether the payment succeeded, so a
-  buyer who reads the return address could skip paying.
+- An online order is sent to the BDE once SumUp reports it paid. SumUp calls
+  `PUBLIC_URL/api/sumup/webhook`, so the buyer may close the tab. This needs an
+  HTTPS `PUBLIC_URL`; locally, only the button back from SumUp sends the order.
+- SumUp shows a button back to the site, there is no automatic redirect.
 - An online order holds its stock for one hour. Without a return, the stock comes
   back and the order is forgotten.
 

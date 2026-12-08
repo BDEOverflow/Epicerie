@@ -36,9 +36,11 @@ to a Discord webhook.
 6. The browser redirects to SumUp. The API key remains on the Go server.
 
 An online order waits in the `held_orders` table, name and room included, for at
-most one hour (24 hours if Discord fails). SumUp sends the buyer back to
-`PUBLIC_URL/?commande=<token>`; the frontend posts the token to
-`/api/checkout/confirm`, which sends the order to Discord and deletes the row.
+most one hour (24 hours if Discord fails). Two things can settle it: SumUp calls
+`/api/sumup/webhook`, or the buyer returns to `PUBLIC_URL/?commande=<token>` and
+the frontend posts the token to `/api/checkout/confirm`. Both ask SumUp for the
+checkout status and send the order to Discord only when it is `PAID`, once. The
+webhook is unsigned, so nothing in its body is trusted.
 
 The SumUp API key is an authentication secret. The merchant code identifies the
 merchant but is not itself an authentication secret. For local development,
@@ -48,8 +50,7 @@ Never put either value in React code or expose them in API responses.
 
 The checkout sends a generic description and does not send the buyer's name or
 room to SumUp. They go to Discord only. Beyond the
-temporary row above, no order is kept. Payment completion is not verified: the
-return from SumUp is trusted.
+temporary row above, no order is kept.
 
 ## Important invariants
 

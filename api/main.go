@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -54,14 +55,22 @@ type paymentLinkRequest struct {
 	Currency    string
 	Description string
 	RedirectURL string
+	WebhookURL  string
 	ValidUntil  time.Time
 }
 
 type paymentLinkProvider interface {
-	CreatePaymentLink(context.Context, paymentLinkRequest) (string, error)
+	CreatePaymentLink(context.Context, paymentLinkRequest) (paymentLink, error)
+	IsPaid(context.Context, string) (bool, error)
+}
+
+type paymentLink struct {
+	ID  string
+	URL string
 }
 
 type checkoutServer struct {
+	settling        sync.Mutex
 	publicURL       string
 	onShopChange    func()
 	notifier        orderNotifier
@@ -132,6 +141,7 @@ func main() {
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/api/checkout", server.handleCheckout)
 	mux.HandleFunc("POST /api/checkout/confirm", server.handleConfirm)
+	mux.HandleFunc("POST /api/sumup/webhook", server.handleSumUpWebhook)
 	mux.HandleFunc("/api/stock", server.handleStock)
 	mux.HandleFunc("GET /api/shop", server.handleShop)
 
@@ -269,12 +279,13 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusInternalServerError, "Impossible de préparer la commande.")
 			return
 		}
-		paymentURL, err := s.paymentProvider.CreatePaymentLink(r.Context(), paymentLinkRequest{
+		link, err := s.paymentProvider.CreatePaymentLink(r.Context(), paymentLinkRequest{
 			AmountCents: total,
 			Currency:    "EUR",
 			Description: "Commande snacks et boissons",
 			RedirectURL: s.publicURL + "/?commande=" + url.QueryEscape(orderRef),
 			ValidUntil:  time.Now().Add(paymentWindow),
+			WebhookURL:  s.webhookURL(),
 		})
 		if err != nil {
 			log.Printf("SumUp checkout creation failed: %v", err)
@@ -282,10 +293,18 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusBadGateway, "Impossible de créer le lien de paiement.")
 			return
 		}
+		paymentURL := link.URL
 		parsedURL, err := url.ParseRequestURI(paymentURL)
 		if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" || parsedURL.User != nil {
 			s.cancelHeldOrder(request.Items, orderRef)
 			writeError(w, http.StatusBadGateway, "Le fournisseur a renvoyé un lien de paiement invalide.")
+			return
+		}
+		held.CheckoutID = link.ID
+		if err := s.stock.holdOrder(r.Context(), orderRef, held, time.Now().Add(holdDuration)); err != nil {
+			log.Printf("hold order: %v", err)
+			s.cancelHeldOrder(request.Items, orderRef)
+			writeError(w, http.StatusInternalServerError, "Impossible de préparer la commande.")
 			return
 		}
 		writeJSON(w, http.StatusOK, checkoutResponse{
@@ -320,11 +339,19 @@ func (s *checkoutServer) notifyOrder(w http.ResponseWriter, r *http.Request, ord
 }
 
 func (s *checkoutServer) cancelHeldOrder(items []checkoutItem, orderRef string) {
-	if _, err := s.stock.claimOrder(context.Background(), orderRef); err != nil {
+	if err := s.stock.dropOrder(context.Background(), orderRef); err != nil {
 		log.Printf("cancel order %s: %v", orderRef, err)
 		return
 	}
 	s.releaseStock(items, orderRef)
+}
+
+// SumUp can only call a public HTTPS address, so local development relies on the buyer returning
+func (s *checkoutServer) webhookURL() string {
+	if !strings.HasPrefix(s.publicURL, "https://") {
+		return ""
+	}
+	return s.publicURL + "/api/sumup/webhook"
 }
 
 func (s *checkoutServer) releaseStock(items []checkoutItem, orderRef string) {

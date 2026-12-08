@@ -36,6 +36,7 @@ type sumUpCreateCheckoutRequest struct {
 	Description       string  `json:"description"`
 	RedirectURL       string  `json:"redirect_url,omitempty"`
 	ValidUntil        string  `json:"valid_until,omitempty"`
+	ReturnURL         string  `json:"return_url,omitempty"`
 	HostedCheckout    struct {
 		Enabled bool `json:"enabled"`
 	} `json:"hosted_checkout"`
@@ -59,17 +60,17 @@ func newSumUpProviderFromEnv() (paymentLinkProvider, error) {
 	}, nil
 }
 
-func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLinkRequest) (string, error) {
+func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLinkRequest) (paymentLink, error) {
 	if p.apiKey == "" || p.merchantCode == "" {
-		return "", errors.New("SumUp is not configured")
+		return paymentLink{}, errors.New("SumUp is not configured")
 	}
 	if request.AmountCents < 1 || request.Currency != "EUR" {
-		return "", errors.New("invalid SumUp checkout amount or currency")
+		return paymentLink{}, errors.New("invalid SumUp checkout amount or currency")
 	}
 
 	reference, err := newCheckoutReference()
 	if err != nil {
-		return "", fmt.Errorf("generate checkout reference: %w", err)
+		return paymentLink{}, fmt.Errorf("generate checkout reference: %w", err)
 	}
 
 	payload := sumUpCreateCheckoutRequest{
@@ -79,6 +80,7 @@ func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLi
 		MerchantCode:      p.merchantCode,
 		Description:       request.Description,
 		RedirectURL:       request.RedirectURL,
+		ReturnURL:         request.WebhookURL,
 	}
 	payload.HostedCheckout.Enabled = true
 	if !request.ValidUntil.IsZero() {
@@ -86,7 +88,7 @@ func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLi
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("encode SumUp checkout: %w", err)
+		return paymentLink{}, fmt.Errorf("encode SumUp checkout: %w", err)
 	}
 
 	endpoint := p.endpoint
@@ -95,7 +97,7 @@ func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLi
 	}
 	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("create SumUp request: %w", err)
+		return paymentLink{}, fmt.Errorf("create SumUp request: %w", err)
 	}
 	httpRequest.Header.Set("Authorization", "Bearer "+p.apiKey)
 	httpRequest.Header.Set("Content-Type", "application/json")
@@ -107,37 +109,73 @@ func (p *sumUpProvider) CreatePaymentLink(ctx context.Context, request paymentLi
 	}
 	response, err := client.Do(httpRequest)
 	if err != nil {
-		return "", fmt.Errorf("send SumUp request: %w", err)
+		return paymentLink{}, fmt.Errorf("send SumUp request: %w", err)
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusCreated {
-		return "", fmt.Errorf("SumUp API returned HTTP %d", response.StatusCode)
+		return paymentLink{}, fmt.Errorf("SumUp API returned HTTP %d", response.StatusCode)
 	}
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxSumUpResponseBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("read SumUp response: %w", err)
+		return paymentLink{}, fmt.Errorf("read SumUp response: %w", err)
 	}
 	if len(responseBody) > maxSumUpResponseBytes {
-		return "", errors.New("SumUp response exceeded the size limit")
+		return paymentLink{}, errors.New("SumUp response exceeded the size limit")
 	}
 
 	var result struct {
+		ID                string `json:"id"`
 		HostedCheckoutURL string `json:"hosted_checkout_url"`
 	}
 	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return "", fmt.Errorf("decode SumUp response: %w", err)
+		return paymentLink{}, fmt.Errorf("decode SumUp response: %w", err)
 	}
 	paymentURL, err := url.Parse(result.HostedCheckoutURL)
 	if err != nil ||
+		result.ID == "" ||
 		paymentURL.Scheme != "https" ||
 		!strings.EqualFold(paymentURL.Hostname(), "checkout.sumup.com") ||
 		paymentURL.Port() != "" ||
 		paymentURL.User != nil {
-		return "", errors.New("SumUp returned an invalid hosted checkout URL")
+		return paymentLink{}, errors.New("SumUp returned an invalid hosted checkout URL")
 	}
 
-	return paymentURL.String(), nil
+	return paymentLink{ID: result.ID, URL: paymentURL.String()}, nil
+}
+
+func (p *sumUpProvider) IsPaid(ctx context.Context, checkoutID string) (bool, error) {
+	endpoint := p.endpoint
+	if endpoint == "" {
+		endpoint = sumUpCheckoutEndpoint
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/"+url.PathEscape(checkoutID), nil)
+	if err != nil {
+		return false, fmt.Errorf("create SumUp request: %w", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+p.apiKey)
+	request.Header.Set("Accept", "application/json")
+
+	client := p.client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return false, fmt.Errorf("send SumUp request: %w", err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("SumUp API returned HTTP %d", response.StatusCode)
+	}
+	var result struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxSumUpResponseBytes)).Decode(&result); err != nil {
+		return false, fmt.Errorf("decode SumUp response: %w", err)
+	}
+	return result.Status == "PAID", nil
 }
 
 func newCheckoutReference() (string, error) {

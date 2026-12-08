@@ -46,7 +46,7 @@ func TestSumUpProviderCreatesHostedCheckout(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"hosted_checkout_url":"https://checkout.sumup.com/pay/test-checkout"}`))
+		_, _ = w.Write([]byte(`{"id":"checkout-1","hosted_checkout_url":"https://checkout.sumup.com/pay/test-checkout"}`))
 	}))
 	defer server.Close()
 
@@ -64,7 +64,7 @@ func TestSumUpProviderCreatesHostedCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if paymentURL != "https://checkout.sumup.com/pay/test-checkout" {
+	if paymentURL.URL != "https://checkout.sumup.com/pay/test-checkout" || paymentURL.ID != "checkout-1" {
 		t.Fatalf("payment URL = %q", paymentURL)
 	}
 }
@@ -138,5 +138,28 @@ func TestSumUpProviderConfiguration(t *testing.T) {
 				t.Fatalf("provider configured = %v, want %v", provider != nil, test.wantEnabled)
 			}
 		})
+	}
+}
+
+func TestSumUpProviderOnlyTrustsPaidStatus(t *testing.T) {
+	status := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/checkout-1" || r.Header.Get("Authorization") != "Bearer key" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"status":"` + status + `"}`))
+	}))
+	defer server.Close()
+	provider := &sumUpProvider{apiKey: "key", client: server.Client(), endpoint: server.URL}
+
+	for _, test := range []struct {
+		status string
+		paid   bool
+	}{{"PENDING", false}, {"FAILED", false}, {"EXPIRED", false}, {"PAID", true}} {
+		status = test.status
+		paid, err := provider.IsPaid(context.Background(), "checkout-1")
+		if err != nil || paid != test.paid {
+			t.Fatalf("%s: paid = %v, %v", test.status, paid, err)
+		}
 	}
 }

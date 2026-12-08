@@ -14,7 +14,7 @@ import (
 
 const onlineRedBulls = `{"name":"Camille Martin","room":"B204","payment_method":"online","items":[{"product_id":"red-bull","quantity":2}]}`
 
-func startOnlineOrder(t *testing.T, notifier *testNotifier) (*checkoutServer, string) {
+func startOnlineOrder(t *testing.T, notifier *testNotifier) (*checkoutServer, string, *testPaymentProvider) {
 	t.Helper()
 	provider := &testPaymentProvider{paymentURL: "https://pay.example/checkout"}
 	server := &checkoutServer{stock: newTestStore(t, 3), paymentProvider: provider, notifier: notifier, publicURL: "https://shop.example"}
@@ -25,7 +25,17 @@ func startOnlineOrder(t *testing.T, notifier *testNotifier) (*checkoutServer, st
 	if err != nil || returnURL.Host != "shop.example" || returnURL.Query().Get("commande") == "" {
 		t.Fatalf("redirect URL = %q", provider.request.RedirectURL)
 	}
-	return server, returnURL.Query().Get("commande")
+	if provider.request.WebhookURL != "https://shop.example/api/sumup/webhook" {
+		t.Fatalf("webhook URL = %q", provider.request.WebhookURL)
+	}
+	return server, returnURL.Query().Get("commande"), provider
+}
+
+func webhook(server *checkoutServer, checkoutID string) int {
+	body := `{"event_type":"CHECKOUT_STATUS_CHANGED","id":"` + checkoutID + `"}`
+	response := httptest.NewRecorder()
+	server.handleSumUpWebhook(response, httptest.NewRequest(http.MethodPost, "/api/sumup/webhook", strings.NewReader(body)))
+	return response.Code
 }
 
 func confirm(server *checkoutServer, token string) *httptest.ResponseRecorder {
@@ -36,45 +46,68 @@ func confirm(server *checkoutServer, token string) *httptest.ResponseRecorder {
 	return response
 }
 
-func TestOnlineOrderIsSentOnlyOnReturnAndOnlyOnce(t *testing.T) {
+func TestUnpaidOrderIsNeverSent(t *testing.T) {
 	notifier := &testNotifier{}
-	server, token := startOnlineOrder(t, notifier)
+	server, token, _ := startOnlineOrder(t, notifier)
 
-	if len(notifier.orders) != 0 {
-		t.Fatal("nothing must be sent before the buyer returns")
+	if code := confirm(server, token).Code; code != http.StatusPaymentRequired {
+		t.Fatalf("confirm = %d, want 402", code)
 	}
-	assertLevel(t, server.stock, "red-bull", 1)
+	if code := webhook(server, "checkout-1"); code != http.StatusNoContent {
+		t.Fatalf("webhook = %d, want 204", code)
+	}
+	if len(notifier.orders) != 0 {
+		t.Fatal("an unpaid order was sent")
+	}
+}
 
+func TestPaidOrderIsSentOnceByWebhookAndReturn(t *testing.T) {
+	notifier := &testNotifier{}
+	server, token, provider := startOnlineOrder(t, notifier)
+	provider.paid = true
+
+	if code := webhook(server, "checkout-1"); code != http.StatusNoContent {
+		t.Fatalf("webhook = %d, want 204", code)
+	}
 	response := confirm(server, token)
 	var result confirmedOrder
 	if err := json.NewDecoder(response.Body).Decode(&result); err != nil || result.Room != "B204" {
 		t.Fatalf("response = %d %+v %v", response.Code, result, err)
 	}
-	if code := confirm(server, token).Code; code != http.StatusNotFound {
-		t.Fatalf("second confirm = %d, want 404", code)
+	webhook(server, "checkout-1")
+	if code := webhook(server, "unknown"); code != http.StatusNoContent {
+		t.Fatalf("unknown checkout = %d, want 204", code)
 	}
 	if len(notifier.orders) != 1 {
 		t.Fatalf("notifications = %d, want 1", len(notifier.orders))
 	}
+
+	if err := server.stock.releaseExpired(context.Background(), time.Now().Add(holdDuration+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	assertLevel(t, server.stock, "red-bull", 1)
 }
 
-func TestPaidOrderSurvivesANotificationFailure(t *testing.T) {
+func TestFailedNotificationAsksSumUpToRetry(t *testing.T) {
 	notifier := &testNotifier{err: errors.New("down")}
-	server, token := startOnlineOrder(t, notifier)
+	server, _, provider := startOnlineOrder(t, notifier)
+	provider.paid = true
 
-	if code := confirm(server, token).Code; code != http.StatusBadGateway {
-		t.Fatalf("confirm = %d, want 502", code)
+	if code := webhook(server, "checkout-1"); code != http.StatusBadGateway {
+		t.Fatalf("webhook = %d, want 502", code)
 	}
 	assertLevel(t, server.stock, "red-bull", 1)
 	notifier.err = nil
-	if code := confirm(server, token).Code; code != http.StatusOK {
-		t.Fatalf("retry = %d, want 200", code)
+	if code := webhook(server, "checkout-1"); code != http.StatusNoContent {
+		t.Fatalf("retry = %d, want 204", code)
+	}
+	if len(notifier.orders) != 2 {
+		t.Fatalf("attempts = %d, want 2", len(notifier.orders))
 	}
 }
 
 func TestUnpaidOrderExpiresAndReleasesStock(t *testing.T) {
-	server, token := startOnlineOrder(t, &testNotifier{})
+	server, token, _ := startOnlineOrder(t, &testNotifier{})
 
 	if err := server.stock.releaseExpired(context.Background(), time.Now().Add(holdDuration+time.Minute)); err != nil {
 		t.Fatal(err)
