@@ -577,11 +577,18 @@
   }
 
   .hero {
-    padding-top: 32px;
+    min-height: 50svh;
+    align-content: center;
+    padding-top: 0;
+    text-align: center;
+  }
+
+  .hero-footnote {
+    justify-content: center;
   }
 
   .hero-photo {
-    height: 260px;
+    display: none;
   }
 
   .menu-section {
