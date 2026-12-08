@@ -561,12 +561,8 @@
   margin-bottom: 16px;
 }
 
-.confirmation-note {
-  margin: 16px 0 24px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
-  color: var(--color-ink-muted);
+.confirmation-card > p:not(.eyebrow) {
+  margin-bottom: 24px;
 }
 
 @media (max-width: 760px) {

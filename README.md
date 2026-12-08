@@ -2,7 +2,7 @@
 
 Epicerie is a small BDE ordering website for snacks and drinks. The frontend is
 React and TypeScript, the checkout API is Go with a SQLite stock database. There
-are no accounts and no stored customer details.
+are no accounts, and the server stores no customer details.
 
 This guide deploys it on one Debian or Ubuntu server:
 
@@ -63,6 +63,7 @@ sudoedit /etc/epicerie/api.env
 | `SUMUP_MERCHANT_CODE` | SumUp merchant code |
 | `LISTEN_ADDR` | Optional, defaults to `127.0.0.1:8080` |
 | `ADMIN_TOKEN` | Secret for the admin page, 32+ characters (`openssl rand -hex 32`). Empty disables it |
+| `DISCORD_WEBHOOK_URL` | Webhook receiving each order (Discord: channel settings, Integrations, Webhooks). Secret. Empty sends nothing |
 | `DB_PATH` | Set by the systemd unit below. Do not set it here |
 
 Set both SumUp variables or neither. With only one, the API refuses to start.
@@ -296,8 +297,11 @@ sudo systemctl restart epicerie-api
 
 ## Known limits
 
-- Orders are not stored or sent anywhere. A cash order shows a confirmation to
-  the buyer, but the BDE receives nothing.
+- Orders are not stored. The BDE only receives them through the Discord webhook,
+  with the buyer name and room: limit who can read that channel. If Discord is
+  down, orders are refused.
+- An online order is announced when the payment link is created, before any
+  payment. Check SumUp before delivering.
 - An online order takes its stock when the payment link is created. If the buyer
   never pays, put it back with `stock add`.
 - Online payments are not verified. A return from SumUp does not prove that the

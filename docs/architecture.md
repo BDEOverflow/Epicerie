@@ -14,7 +14,9 @@
 - `public/products/` contains local product images used by the menu.
 
 The frontend keeps the basket and checkout fields in memory. There are no
-accounts or stored customer details. The database holds stock movements only.
+accounts, and the server stores no customer details. The database holds stock
+movements only. `api/discord.go` posts each order, with the buyer name and room,
+to a Discord webhook.
 
 ## Price and checkout flow
 
@@ -36,7 +38,8 @@ provide them through the hosting platform's secret environment configuration.
 Never put either value in React code or expose them in API responses.
 
 The checkout sends a generic description and does not send the buyer's name or
-room to SumUp. The app does not persist checkout data or orders. Payment
+room to SumUp. They go to Discord only. The app does not persist checkout data or
+orders, and refuses an order when the webhook fails. Payment
 completion verification and webhooks are not implemented, so a redirect from
 SumUp must not be treated as confirmation that a payment succeeded.
 

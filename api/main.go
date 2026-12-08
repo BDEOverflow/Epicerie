@@ -19,21 +19,22 @@ import (
 )
 
 type product struct {
+	name       string
 	priceCents int
 }
 
 var catalog = map[string]product{
-	"kinder-bueno-white":     {priceCents: 100},
-	"madeleine":              {priceCents: 100},
-	"haribo":                 {priceCents: 100},
-	"m-and-ms":               {priceCents: 100},
-	"coca-cola":              {priceCents: 100},
-	"oasis-tropical":         {priceCents: 100},
-	"fuze-tea":               {priceCents: 100},
-	"lipton-watermelon-mint": {priceCents: 100},
-	"red-bull":               {priceCents: 150},
-	"red-bull-ice":           {priceCents: 150},
-	"red-bull-coco-acai":     {priceCents: 150},
+	"kinder-bueno-white":     {name: "Kinder Bueno White", priceCents: 100},
+	"madeleine":              {name: "Madeleines", priceCents: 100},
+	"haribo":                 {name: "Haribo", priceCents: 100},
+	"m-and-ms":               {name: "M&Ms", priceCents: 100},
+	"coca-cola":              {name: "Coca-Cola", priceCents: 100},
+	"oasis-tropical":         {name: "Oasis Tropical", priceCents: 100},
+	"fuze-tea":               {name: "Fuze Tea", priceCents: 100},
+	"lipton-watermelon-mint": {name: "Lipton Pastèque Menthe", priceCents: 100},
+	"red-bull":               {name: "Red Bull", priceCents: 150},
+	"red-bull-ice":           {name: "Red Bull Mûre Givrée & Vanille", priceCents: 150},
+	"red-bull-coco-acai":     {name: "Red Bull Coco-Açaï", priceCents: 150},
 }
 
 type checkoutItem struct {
@@ -59,6 +60,7 @@ type paymentLinkProvider interface {
 }
 
 type checkoutServer struct {
+	notifier        orderNotifier
 	stock           *stockStore
 	paymentProvider paymentLinkProvider
 }
@@ -99,7 +101,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &checkoutServer{stock: stock, paymentProvider: paymentProvider}
+	notifier, err := newDiscordNotifierFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if notifier == nil {
+		log.Print("DISCORD_WEBHOOK_URL is empty: orders are not sent anywhere")
+	}
+	server := &checkoutServer{stock: stock, paymentProvider: paymentProvider, notifier: notifier}
 	mux := http.NewServeMux()
 	server.registerAdmin(mux, adminToken)
 	mux.HandleFunc("/healthz", healthHandler)
@@ -116,7 +125,7 @@ func main() {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
+		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -237,6 +246,9 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusBadGateway, "Le fournisseur a renvoyé un lien de paiement invalide.")
 			return
 		}
+		if !s.notifyOrder(w, r, request, total, orderRef) {
+			return
+		}
 		writeJSON(w, http.StatusOK, checkoutResponse{
 			Status:     "payment_pending",
 			TotalCents: total,
@@ -245,10 +257,27 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if !s.notifyOrder(w, r, request, total, orderRef) {
+		return
+	}
 	writeJSON(w, http.StatusOK, checkoutResponse{
 		Status:     "accepted",
 		TotalCents: total,
 	})
+}
+
+// orders are stored nowhere else, so an order the BDE never received is refused
+func (s *checkoutServer) notifyOrder(w http.ResponseWriter, r *http.Request, order checkoutRequest, total int, orderRef string) bool {
+	if s.notifier == nil {
+		return true
+	}
+	if err := s.notifier.NotifyOrder(context.WithoutCancel(r.Context()), order, total); err != nil {
+		log.Printf("notify order %s: %v", orderRef, err)
+		s.releaseStock(order.Items, orderRef)
+		writeError(w, http.StatusBadGateway, "La commande n’a pas pu être transmise au BDE. Réessaie.")
+		return false
+	}
+	return true
 }
 
 func (s *checkoutServer) releaseStock(items []checkoutItem, orderRef string) {

@@ -155,7 +155,7 @@ export function CheckoutPage({
                 : `${paymentMethod === 'online' ? 'Payer en ligne' : 'Valider ma commande'} · ${formatPrice(totalCents)}`}
             </Button>
             <p className="privacy-note type-small">
-              Tes informations servent uniquement à préparer cette commande et ne sont pas enregistrées.
+              Ton nom, ta salle et ta commande sont envoyés au BDE sur Discord pour la livraison.
             </p>
           </form>
         </section>

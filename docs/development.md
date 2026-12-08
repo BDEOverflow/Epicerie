@@ -9,7 +9,7 @@
    - Choose `snacks` or `boissons`, and add `detail` only when needed.
    - Add an image under `public/products/`, then reference it with a
      `/products/...` path and provide useful `imageAlt` text.
-2. Add the same product ID and exact `priceCents` to the Go `catalog` in
+2. Add the same product ID, name and exact `priceCents` to the Go `catalog` in
    `api/main.go`. This server-side catalog determines the amount sent to SumUp.
    A new product starts sold out: add its stock with `stock add` (see the
    README).

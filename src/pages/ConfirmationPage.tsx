@@ -18,11 +18,8 @@ export function ConfirmationPage({ name, room, onNavigate }: Props) {
         <p className="eyebrow type-label">C’EST NOTÉ</p>
         <h1 className="type-h2">Merci, {name.trim()} !</h1>
         <p>
-          Aperçu de commande prêt. Le paiement se fera à la livraison, en
+          Commande envoyée au BDE. Le paiement se fera à la livraison, en
           salle {room.trim()}.
-        </p>
-        <p className="confirmation-note type-small">
-          Ce prototype ne sauvegarde ni ne transmet les commandes.
         </p>
         <Button onClick={() => onNavigate('home')}>
           Retour au menu
