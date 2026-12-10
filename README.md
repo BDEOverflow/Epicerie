@@ -358,7 +358,7 @@ sudo systemctl restart epicerie-api
 
 - Orders are not stored. The BDE only receives them as Discord messages, with
   the buyer name and room: limit who can read that channel. If Discord is down,
-  orders are refused. Marking an order delivered erases its details except the buyer and courier.
+  orders are refused. Marking an order delivered erases its details except the buyer and delivery_person.
 - An online order is sent to the BDE once SumUp reports it paid. SumUp calls
   `PUBLIC_URL/api/sumup/webhook`, so the buyer may close the tab. This needs an
   HTTPS `PUBLIC_URL`; locally, only the button back from SumUp sends the order.

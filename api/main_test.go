@@ -130,6 +130,62 @@ func TestCheckoutRejectsControlCharactersInName(t *testing.T) {
 	}
 }
 
+func TestCheckoutAddsDeliveryPersonSupplement(t *testing.T) {
+	server := &checkoutServer{stock: newTestStore(t, 20)}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","delivery_person":"Jules","items":[{"product_id":"red-bull","quantity":1}]}`
+	response := sendCheckout(t, server, body)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
+	}
+	var result checkoutResponse
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result.TotalCents != 200 {
+		t.Fatalf("total = %d, want 200 cents (150 item + 50 delivery person supplement)", result.TotalCents)
+	}
+}
+
+func TestCheckoutRejectsUnknownDeliveryPerson(t *testing.T) {
+	tests := []string{
+		"Robert",                    // not on the list
+		"Jules; DROP TABLE orders;", // attempted injection
+		"Jules\n@everyone",          // attempted Discord mention/formatting break-out
+	}
+
+	for _, deliveryPerson := range tests {
+		t.Run(deliveryPerson, func(t *testing.T) {
+			server := &checkoutServer{stock: newTestStore(t, 20)}
+			body, err := json.Marshal(map[string]any{
+				"name": "Camille Martin", "room": "B204", "payment_method": "cash", "delivery_person": deliveryPerson,
+				"items": []map[string]any{{"product_id": "red-bull", "quantity": 1}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := sendCheckout(t, server, string(body))
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
+func TestCheckoutOmittedDeliveryPersonAddsNoSupplement(t *testing.T) {
+	server := &checkoutServer{stock: newTestStore(t, 20)}
+	body := `{"name":"Camille Martin","room":"B204","payment_method":"cash","items":[{"product_id":"red-bull","quantity":1}]}`
+	response := sendCheckout(t, server, body)
+
+	var result checkoutResponse
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result.TotalCents != 150 {
+		t.Fatalf("total = %d, want 150 cents (no delivery person supplement)", result.TotalCents)
+	}
+}
+
 func sendCheckout(t *testing.T, server *checkoutServer, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, "/api/checkout", strings.NewReader(body))

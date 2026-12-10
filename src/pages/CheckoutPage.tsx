@@ -3,6 +3,7 @@ import { Button } from '../Button'
 import { maxPerOrder, type CartItem } from '../cart'
 import { formatPrice } from '../catalog'
 import { placeOrder, type PaymentMethod } from '../checkout'
+import { deliveryPeople, deliveryPersonSupplementCents } from '../deliveryPeople'
 import type { Page } from '../navigation'
 import { ProductArtwork } from '../ProductArtwork'
 import { QuantityControl } from '../QuantityControl'
@@ -16,8 +17,10 @@ type Props = {
   totalCents: number
   name: string
   room: string
+  deliveryPerson: string
   onNameChange: (name: string) => void
   onRoomChange: (room: string) => void
+  onDeliveryPersonChange: (deliveryPerson: string) => void
   onQuantityChange: (productId: string, change: number) => void
   onOrderAccepted: () => void
   onNavigate: (page: Page) => void
@@ -31,8 +34,10 @@ export function CheckoutPage({
   totalCents,
   name,
   room,
+  deliveryPerson,
   onNameChange,
   onRoomChange,
+  onDeliveryPersonChange,
   onQuantityChange,
   onOrderAccepted,
   onNavigate,
@@ -40,6 +45,8 @@ export function CheckoutPage({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [checkoutError, setCheckoutError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  // display only: the actual price always comes from the server's response, never from here
+  const displayTotalCents = totalCents + (deliveryPerson ? deliveryPersonSupplementCents : 0)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -51,7 +58,7 @@ export function CheckoutPage({
 
     setSubmitting(true)
     try {
-      const paymentURL = await placeOrder({ name, room, paymentMethod, items: cartItems })
+      const paymentURL = await placeOrder({ name, room, paymentMethod, deliveryPerson, items: cartItems })
 
       if (paymentURL)
         window.location.assign(paymentURL)
@@ -141,6 +148,28 @@ export function CheckoutPage({
                 <span className="payment-radio" aria-hidden="true" />
               </label>
             </fieldset>
+            <label>
+              <span className="label-with-badge">
+                Qui te livre ?
+                <small className="delivery-person-price-badge">+{formatPrice(deliveryPersonSupplementCents)}</small>
+              </span>
+              <select
+                onChange={(event) => onDeliveryPersonChange(event.target.value)}
+                value={deliveryPerson}
+              >
+                <option value="">Aucune préférence (gratuit)</option>
+                {deliveryPeople.map((personName) => (
+                  <option key={personName} value={personName}>
+                    {personName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="delivery-person-caption muted type-small">
+              <p>On te déconseille de choisir certaines personnes 👀</p>
+              <p>Nous sommes pas responsable de l'absence de certains.</p>
+              <br/>
+            </p>
             {checkoutError && (
               <p className="form-error type-small" role="alert">{checkoutError}</p>
             )}
@@ -152,11 +181,8 @@ export function CheckoutPage({
             >
               {submitting
                 ? 'Préparation…'
-                : `${paymentMethod === 'online' ? 'Payer en ligne' : 'Valider ma commande'} · ${formatPrice(totalCents)}`}
+                : `${paymentMethod === 'online' ? 'Payer en ligne' : 'Valider ma commande'} · ${formatPrice(displayTotalCents)}`}
             </Button>
-            <p className="privacy-note type-small">
-              Ton nom, ta salle et ta commande sont envoyés au BDE sur Discord pour la livraison.
-            </p>
           </form>
         </section>
         <aside className="order-summary">
@@ -185,9 +211,15 @@ export function CheckoutPage({
               ))}
             </ul>
           )}
+          {deliveryPerson && (
+            <div className="summary-delivery-person type-small">
+              <span>Livreur choisi : {deliveryPerson}</span>
+              <span>+{formatPrice(deliveryPersonSupplementCents)}</span>
+            </div>
+          )}
           <div className="summary-total type-body">
             <span>Total à régler</span>
-            <strong className="type-price">{formatPrice(totalCents)}</strong>
+            <strong className="type-price">{formatPrice(displayTotalCents)}</strong>
           </div>
         </aside>
       </div>

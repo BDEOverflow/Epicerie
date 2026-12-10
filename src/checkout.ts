@@ -9,11 +9,12 @@ type Order = {
   name: string
   room: string
   paymentMethod: PaymentMethod
+  deliveryPerson: string
   items: CartItem[]
 }
 
 // resolves to the SumUp URL for online payment, null once a cash order is accepted
-export async function placeOrder({ name, room, paymentMethod, items }: Order): Promise<string | null> {
+export async function placeOrder({ name, room, paymentMethod, deliveryPerson, items }: Order): Promise<string | null> {
   const response = await fetch('/api/checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -21,6 +22,8 @@ export async function placeOrder({ name, room, paymentMethod, items }: Order): P
       name,
       room,
       payment_method: paymentMethod,
+      // the server is the only one who prices this: it checks the name and adds the supplement itself
+      delivery_person: deliveryPerson,
       items: items.map(({ product, quantity }) => ({
         product_id: product.id,
         quantity,

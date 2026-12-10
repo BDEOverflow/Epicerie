@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,6 +41,130 @@ func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
 	if card.AllowedMentions.Parse == nil || len(card.AllowedMentions.Parse) != 0 {
 		t.Errorf("mentions must be disabled, got %v", card.AllowedMentions.Parse)
 	}
+}
+
+func TestOrderCardShowsRequestedDeliveryPerson(t *testing.T) {
+	bot := &shopBot{}
+	withDeliveryPerson := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
+	card := bot.orderCard(withDeliveryPerson, 250)
+
+	var found bool
+	for _, field := range card.Embeds[0].Fields {
+		if field.Name == "Livreur demandé" {
+			found = true
+			if field.Value != "`Jules`" {
+				t.Errorf("delivery person field = %q, want `Jules`", field.Value)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("card is missing the requested delivery person field")
+	}
+
+	withoutDeliveryPerson := bot.orderCard(twoRedBullsOrder, 300)
+	for _, field := range withoutDeliveryPerson.Embeds[0].Fields {
+		if field.Name == "Livreur demandé" {
+			t.Fatal("card must not show a delivery person field when none was requested")
+		}
+	}
+}
+
+func TestOrderCardPingsMappedDeliveryPerson(t *testing.T) {
+	bot := &shopBot{deliveryPersonMentions: map[string]string{"Jules": "123456789012345678"}}
+	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
+	card := bot.orderCard(order, 250)
+
+	if card.Content != "<@123456789012345678>" {
+		t.Fatalf("content = %q, want a ping", card.Content)
+	}
+	if card.AllowedMentions.Users == nil || card.AllowedMentions.Users[0] != "123456789012345678" {
+		t.Fatalf("allowed mentions = %+v, want only the mapped delivery person", card.AllowedMentions)
+	}
+	if card.AllowedMentions.Parse != nil {
+		t.Fatalf("allowed mentions must not parse @everyone/@here/roles, got %+v", card.AllowedMentions.Parse)
+	}
+
+	var found bool
+	for _, field := range card.Embeds[0].Fields {
+		if field.Name == "Livreur demandé" {
+			found = true
+			if !strings.Contains(field.Value, "<@123456789012345678>") || !strings.Contains(field.Value, "`Jules`") {
+				t.Errorf("delivery person field = %q, want the mention and the plain name", field.Value)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("card is missing the requested delivery person field")
+	}
+}
+
+func TestDeliveryPersonMentionsFromFileRejectsUnknownName(t *testing.T) {
+	path := writeDeliveryPeopleFile(t, `{"Robert":"123456789012345678"}`)
+	if _, err := deliveryPersonMentionsFromFile(path); err == nil {
+		t.Fatal("want an error for a name outside the delivery people list")
+	}
+}
+
+func TestDeliveryPersonMentionsFromFileRejectsInvalidID(t *testing.T) {
+	tests := []string{
+		`{"Jules":"not-a-snowflake"}`,
+		`{"Jules":"123"}`,
+		`{"Jules":"1; DROP TABLE orders;"}`,
+	}
+	for _, contents := range tests {
+		t.Run(contents, func(t *testing.T) {
+			path := writeDeliveryPeopleFile(t, contents)
+			if _, err := deliveryPersonMentionsFromFile(path); err == nil {
+				t.Fatal("want an error for a malformed Discord user ID")
+			}
+		})
+	}
+}
+
+func TestDeliveryPersonMentionsFromFileAcceptsEmptyIDAsNotYetSet(t *testing.T) {
+	path := writeDeliveryPeopleFile(t, `{"Jules":""}`)
+	mentions, err := deliveryPersonMentionsFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bot := &shopBot{deliveryPersonMentions: mentions}
+	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
+	card := bot.orderCard(order, 250)
+
+	if card.Content != "" {
+		t.Fatalf("content = %q, want no ping for an unset ID", card.Content)
+	}
+}
+
+func TestDeliveryPersonMentionsFromFileParsesValidMapping(t *testing.T) {
+	path := writeDeliveryPeopleFile(t, `{"Jules":"123456789012345678"}`)
+	mentions, err := deliveryPersonMentionsFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mentions["Jules"] != "123456789012345678" {
+		t.Fatalf("mentions = %+v", mentions)
+	}
+}
+
+func TestDeliveryPersonMentionsFromFileIsOptional(t *testing.T) {
+	mentions, err := deliveryPersonMentionsFromFile(filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mentions != nil {
+		t.Fatalf("mentions = %+v, want nil for a missing file", mentions)
+	}
+}
+
+func writeDeliveryPeopleFile(t *testing.T, contents string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "delivery_people.json")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestOrderGoesFromTakenToDelivered(t *testing.T) {

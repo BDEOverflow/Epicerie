@@ -15,9 +15,9 @@ const (
 	takeOrderButton      = "order:take"
 	deliveredOrderButton = "order:delivered"
 
-	buyerField    = "Nom"
-	statusField   = "Statut"
-	courierPrefix = "En cours de livraison par "
+	buyerField           = "Nom"
+	statusField          = "Statut"
+	deliveryPersonPrefix = "En cours de livraison par "
 )
 
 type orderNotifier interface {
@@ -44,23 +44,42 @@ func (b *shopBot) orderCard(order checkoutRequest, totalCents int) *discordgo.Me
 		fmt.Fprintf(&items, "**%d ×** %s\n", item.Quantity, catalog[item.ProductID].name)
 	}
 
+	fields := []*discordgo.MessageEmbedField{
+		{Name: buyerField, Value: literal(order.Name), Inline: true},
+		{Name: "Salle", Value: literal(order.Room), Inline: true},
+	}
+	// a ping must be in the message content: Discord never notifies for a mention inside an embed
+	var content string
+	allowedMentions := noPings()
+	// order.DeliveryPerson was checked against the deliveryPeople whitelist before the order was accepted
+	if order.DeliveryPerson != "" {
+		deliveryPersonValue := literal(order.DeliveryPerson)
+		if id, mapped := b.deliveryPersonMentions[order.DeliveryPerson]; mapped && id != "" {
+			content = "<@" + id + ">"
+			deliveryPersonValue = content + " (" + deliveryPersonValue + ")"
+			// pinging only the one looked-up delivery person, nobody else
+			allowedMentions = &discordgo.MessageAllowedMentions{Users: []string{id}}
+		}
+		fields = append(fields, &discordgo.MessageEmbedField{Name: "Livreur demandé", Value: deliveryPersonValue, Inline: true})
+	}
+	fields = append(fields,
+		&discordgo.MessageEmbedField{Name: "Commande", Value: items.String()},
+		// splits the integer cents into euros and cents
+		&discordgo.MessageEmbedField{Name: "Total", Value: fmt.Sprintf("**%d,%02d €**", totalCents/100, totalCents%100), Inline: true},
+		&discordgo.MessageEmbedField{Name: "Paiement", Value: payment, Inline: true},
+	)
+
 	embed := &discordgo.MessageEmbed{
 		Title:     "Nouvelle commande",
 		Color:     0xffd200,
 		Timestamp: time.Now().Format(time.RFC3339),
-		Fields: []*discordgo.MessageEmbedField{
-			{Name: buyerField, Value: literal(order.Name), Inline: true},
-			{Name: "Salle", Value: literal(order.Room), Inline: true},
-			{Name: "Commande", Value: items.String()},
-			// splits the integer cents into euros and cents
-			{Name: "Total", Value: fmt.Sprintf("**%d,%02d €**", totalCents/100, totalCents%100), Inline: true},
-			{Name: "Paiement", Value: payment, Inline: true},
-		},
+		Fields:    fields,
 	}
 	return &discordgo.MessageSend{
+		Content:         content,
 		Embeds:          []*discordgo.MessageEmbed{embed},
 		Components:      oneButton("Je livre", discordgo.PrimaryButton, takeOrderButton),
-		AllowedMentions: noPings(),
+		AllowedMentions: allowedMentions,
 	}
 }
 
@@ -76,7 +95,7 @@ func (b *shopBot) takeOrder(interaction *discordgo.Interaction) *discordgo.Inter
 	embed := *message.Embeds[0]
 	embed.Fields = append(slices.Clip(embed.Fields), &discordgo.MessageEmbedField{
 		Name:  statusField,
-		Value: fmt.Sprintf("%s<@%s>", courierPrefix, courier),
+		Value: fmt.Sprintf("%s<@%s>", deliveryPersonPrefix, courier),
 	})
 	return updateOrder("", []*discordgo.MessageEmbed{&embed}, oneButton("Livré", discordgo.SuccessButton, deliveredOrderButton))
 }
@@ -90,7 +109,7 @@ func deliveredOrder(interaction *discordgo.Interaction) *discordgo.InteractionRe
 	for _, field := range interaction.Message.Embeds[0].Fields {
 		values[field.Name] = field.Value
 	}
-	content := fmt.Sprintf("Commande de %s livrée par %s", values[buyerField], strings.TrimPrefix(values[statusField], courierPrefix))
+	content := fmt.Sprintf("Commande de %s livrée par %s", values[buyerField], strings.TrimPrefix(values[statusField], deliveryPersonPrefix))
 	return updateOrder(content, []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{})
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,18 @@ var catalog = map[string]product{
 	"red-bull-coco-acai":     {name: "Red Bull Coco-Açaï", priceCents: 150},
 }
 
+// paying buyer's choice of delivery person, never free: the price always includes the supplement below
+const deliveryPersonSupplementCents = 50
+
+// the only names the checkout, the Discord card and the total ever see: anything else is refused
+var deliveryPeople = []string{
+	"Noé", "Jules", "Bassirou", "Julien", "Mazz", "Léo", "Adrien", "Dragos", "Younes", "Evanne", "Mathieu", "Enzo", "Christophe",
+}
+
+func validDeliveryPerson(deliveryPerson string) bool {
+	return slices.Contains(deliveryPeople, deliveryPerson)
+}
+
 type checkoutItem struct {
 	ProductID string `json:"product_id"`
 	Quantity  int    `json:"quantity"`
@@ -49,6 +62,8 @@ type checkoutRequest struct {
 	Room          string         `json:"room"`
 	PaymentMethod string         `json:"payment_method"`
 	Items         []checkoutItem `json:"items"`
+	// empty when the buyer has no preference; otherwise one of the deliveryPeople list, checked server-side
+	DeliveryPerson string `json:"delivery_person"`
 }
 
 type paymentLinkRequest struct {
@@ -228,10 +243,20 @@ func (s *checkoutServer) handleCheckout(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	request.DeliveryPerson = strings.TrimSpace(request.DeliveryPerson)
+	if request.DeliveryPerson != "" && !validDeliveryPerson(request.DeliveryPerson) {
+		writeError(w, http.StatusBadRequest, "Le livreur choisi est invalide.")
+		return
+	}
+
 	total, err := calculateTotal(request.Items)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// the supplement is only ever added server-side, from the validated delivery person above
+	if request.DeliveryPerson != "" {
+		total += deliveryPersonSupplementCents
 	}
 
 	if request.PaymentMethod != "cash" && request.PaymentMethod != "online" {

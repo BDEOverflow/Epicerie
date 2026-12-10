@@ -26,6 +26,7 @@ function App() {
   const [cart, setCart] = useState<Cart>(loadCart)
   const [name, setName] = useState('')
   const [room, setRoom] = useState('')
+  const [deliveryPerson, setDeliveryPerson] = useState('')
   const [paid, setPaid] = useState(false)
   const payment = usePaymentReturn((order) => {
     setName(order.name)
@@ -88,6 +89,7 @@ function App() {
   function completeOrder() {
     setPaid(false)
     setCart({})
+    setDeliveryPerson('')
     navigate('confirmation')
   }
 
@@ -112,8 +114,10 @@ function App() {
         totalCents={totalCents}
         name={name}
         room={room}
+        deliveryPerson={deliveryPerson}
         onNameChange={setName}
         onRoomChange={setRoom}
+        onDeliveryPersonChange={setDeliveryPerson}
         onQuantityChange={updateQuantity}
         onOrderAccepted={completeOrder}
         onNavigate={navigate}
