@@ -42,7 +42,6 @@ export const products: Product[] = [
     name: 'Chips Lay\'s barbecue',
     priceCents: 100,
     category: 'snacks',
-    detail: 'les deux',
     image: '/products/chips.jpeg',
     imageAlt: 'Deux paquets de chips',
   },
