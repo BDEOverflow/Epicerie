@@ -25,12 +25,16 @@ CREATE TABLE IF NOT EXISTS held_orders (
 	payload    TEXT    NOT NULL,
 	expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS refused_orders (
+	order_ref TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS shop (
 	id   INTEGER PRIMARY KEY CHECK (id = 1),
 	open INTEGER NOT NULL CHECK (open IN (0, 1))
 );`
 
 var errInsufficientStock = errors.New("insufficient stock")
+var errOrderNotRefusable = errors.New("order has no stock sale to reverse")
 
 type stockStore struct {
 	db *sql.DB
@@ -76,6 +80,64 @@ func (s *stockStore) move(ctx context.Context, items []checkoutItem, reason, ord
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *stockStore) refuseOrder(ctx context.Context, orderRef string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO refused_orders (order_ref) VALUES (?)`, orderRef)
+	if err != nil {
+		return false, err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if inserted == 0 {
+		return false, tx.Commit()
+	}
+
+	rows, err := tx.QueryContext(ctx,
+		`SELECT product_id, SUM(delta) FROM stock_movements
+		WHERE reason = 'sale' AND order_ref = ? GROUP BY product_id HAVING SUM(delta) < 0`,
+		orderRef,
+	)
+	if err != nil {
+		return false, err
+	}
+	var items []checkoutItem
+	for rows.Next() {
+		var item checkoutItem
+		if err := rows.Scan(&item.ProductID, &item.Quantity); err != nil {
+			rows.Close()
+			return false, err
+		}
+		item.Quantity = -item.Quantity
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return false, err
+	}
+	if err := rows.Close(); err != nil {
+		return false, err
+	}
+	if len(items) == 0 {
+		return false, errOrderNotRefusable
+	}
+	for _, item := range items {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO stock_movements (product_id, delta, reason, order_ref) VALUES (?, ?, 'release', ?)`,
+			item.ProductID, item.Quantity, orderRef,
+		); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 func (s *stockStore) levels(ctx context.Context) (map[string]int, error) {

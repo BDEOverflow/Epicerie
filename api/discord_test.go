@@ -19,7 +19,7 @@ type testNotifier struct {
 	orders []checkoutRequest
 }
 
-func (n *testNotifier) NotifyOrder(_ context.Context, order checkoutRequest, _ int) error {
+func (n *testNotifier) NotifyOrder(_ context.Context, order checkoutRequest, _ int, _ string) error {
 	n.orders = append(n.orders, order)
 	return n.err
 }
@@ -27,7 +27,7 @@ func (n *testNotifier) NotifyOrder(_ context.Context, order checkoutRequest, _ i
 func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
 	bot := &shopBot{}
 	order := checkoutRequest{Name: "Camille", Room: "@everyone`", PaymentMethod: "cash", Items: []checkoutItem{{"red-bull", 3}}}
-	card := bot.orderCard(order, 450)
+	card := bot.orderCard(order, 450, "ref")
 
 	var text strings.Builder
 	for _, field := range card.Embeds[0].Fields {
@@ -41,12 +41,21 @@ func TestOrderCardKeepsBuyerInputInert(t *testing.T) {
 	if card.AllowedMentions.Parse == nil || len(card.AllowedMentions.Parse) != 0 {
 		t.Errorf("mentions must be disabled, got %v", card.AllowedMentions.Parse)
 	}
+	row := card.Components[0].(discordgo.ActionsRow)
+	buttons := row.Components
+	if len(buttons) != 2 {
+		t.Fatalf("order buttons = %d, want Je livre and Refuser", len(buttons))
+	}
+	refuse := buttons[1].(discordgo.Button)
+	if refuse.Label != "Refuser" || refuse.Style != discordgo.DangerButton || refuse.CustomID != refuseOrderPrefix+"ref" {
+		t.Errorf("refuse button = %+v", refuse)
+	}
 }
 
 func TestOrderCardShowsRequestedDeliveryPerson(t *testing.T) {
 	bot := &shopBot{}
 	withDeliveryPerson := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
-	card := bot.orderCard(withDeliveryPerson, 250)
+	card := bot.orderCard(withDeliveryPerson, 250, "ref")
 
 	var found bool
 	for _, field := range card.Embeds[0].Fields {
@@ -61,7 +70,7 @@ func TestOrderCardShowsRequestedDeliveryPerson(t *testing.T) {
 		t.Fatal("card is missing the requested delivery person field")
 	}
 
-	withoutDeliveryPerson := bot.orderCard(twoRedBullsOrder, 300)
+	withoutDeliveryPerson := bot.orderCard(twoRedBullsOrder, 300, "ref")
 	for _, field := range withoutDeliveryPerson.Embeds[0].Fields {
 		if field.Name == "Livreur demandé" {
 			t.Fatal("card must not show a delivery person field when none was requested")
@@ -72,7 +81,7 @@ func TestOrderCardShowsRequestedDeliveryPerson(t *testing.T) {
 func TestOrderCardPingsMappedDeliveryPerson(t *testing.T) {
 	bot := &shopBot{deliveryPersonMentions: map[string]string{"Jules": "123456789012345678"}}
 	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
-	card := bot.orderCard(order, 250)
+	card := bot.orderCard(order, 250, "ref")
 
 	if card.Content != "<@123456789012345678>" {
 		t.Fatalf("content = %q, want a ping", card.Content)
@@ -130,7 +139,7 @@ func TestDeliveryPersonMentionsFromFileAcceptsEmptyIDAsNotYetSet(t *testing.T) {
 
 	bot := &shopBot{deliveryPersonMentions: mentions}
 	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
-	card := bot.orderCard(order, 250)
+	card := bot.orderCard(order, 250, "ref")
 
 	if card.Content != "" {
 		t.Fatalf("content = %q, want no ping for an unset ID", card.Content)
@@ -169,7 +178,7 @@ func writeDeliveryPeopleFile(t *testing.T, contents string) string {
 
 func TestOrderGoesFromTakenToDelivered(t *testing.T) {
 	bot := &shopBot{guildID: "guild"}
-	card := bot.orderCard(twoRedBullsOrder, 300)
+	card := bot.orderCard(twoRedBullsOrder, 300, "ref")
 	shown := card.Embeds
 	click := func(button, user string) *discordgo.InteractionResponseData {
 		return bot.respond(context.Background(), &discordgo.Interaction{
@@ -195,6 +204,34 @@ func TestOrderGoesFromTakenToDelivered(t *testing.T) {
 	if done.Content != "Commande de `Camille` livrée par <@1>" || len(done.Embeds) != 0 || len(done.Components) != 0 {
 		t.Fatalf("response = %+v", done)
 	}
+}
+
+func TestRefusingOrderRestoresStockOnlyOnce(t *testing.T) {
+	const orderRef = "bde-test-ref"
+	store := newTestStore(t, 3)
+	if err := store.move(context.Background(), negated(twoRedBullsOrder.Items), "sale", orderRef); err != nil {
+		t.Fatal(err)
+	}
+	bot := &shopBot{guildID: "guild", store: store}
+	card := bot.orderCard(twoRedBullsOrder, 300, orderRef)
+	interaction := &discordgo.Interaction{
+		Type:    discordgo.InteractionMessageComponent,
+		GuildID: "guild",
+		Data:    discordgo.MessageComponentInteractionData{CustomID: refuseOrderPrefix + orderRef},
+		Message: &discordgo.Message{ID: "order", Embeds: card.Embeds},
+		Member:  &discordgo.Member{User: &discordgo.User{ID: "1"}},
+	}
+
+	for range 2 {
+		response := bot.respond(context.Background(), interaction)
+		if response == nil || response.Type != discordgo.InteractionResponseUpdateMessage {
+			t.Fatalf("response = %+v, want original message update", response)
+		}
+		if response.Data.Content != "Commande de `Camille` refusée" || len(response.Data.Components) != 0 {
+			t.Fatalf("response data = %+v", response.Data)
+		}
+	}
+	assertLevel(t, store, "red-bull", 3)
 }
 
 func TestOrderIsRefusedWhenNotificationFails(t *testing.T) {

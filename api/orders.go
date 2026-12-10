@@ -154,7 +154,7 @@ func (s *checkoutServer) settle(ctx context.Context, token string) (heldOrder, e
 	}
 
 	if s.notifier != nil {
-		if err := s.notifier.NotifyOrder(ctx, held.Order, held.TotalCents); err != nil {
+		if err := s.notifier.NotifyOrder(ctx, held.Order, held.TotalCents, token); err != nil {
 			// the buyer has paid: keep the order for a retry
 			if holdError := s.stock.holdOrder(ctx, token, held, time.Now().Add(24*time.Hour)); holdError != nil {
 				log.Printf("keep order %s: %v", token, holdError)

@@ -214,11 +214,18 @@ func (b *shopBot) respond(ctx context.Context, interaction *discordgo.Interactio
 	}
 
 	if interaction.Type == discordgo.InteractionMessageComponent {
-		switch interaction.MessageComponentData().CustomID {
+		customID := interaction.MessageComponentData().CustomID
+		switch customID {
 		case takeOrderButton:
 			return b.takeOrder(interaction)
 		case deliveredOrderButton:
 			return deliveredOrder(interaction)
+		}
+		if strings.HasPrefix(customID, refuseOrderPrefix) {
+			orderRef := strings.TrimPrefix(customID, refuseOrderPrefix)
+			if orderRef != "" {
+				return b.refuseOrder(ctx, interaction, orderRef)
+			}
 		}
 	}
 

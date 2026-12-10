@@ -354,7 +354,7 @@ func (s *checkoutServer) notifyOrder(w http.ResponseWriter, r *http.Request, ord
 	if s.notifier == nil {
 		return true
 	}
-	if err := s.notifier.NotifyOrder(context.WithoutCancel(r.Context()), order, total); err != nil {
+	if err := s.notifier.NotifyOrder(context.WithoutCancel(r.Context()), order, total, orderRef); err != nil {
 		log.Printf("notify order %s: %v", orderRef, err)
 		s.releaseStock(order.Items, orderRef)
 		writeError(w, http.StatusBadGateway, "La commande n’a pas pu être transmise au BDE. Réessaie.")
