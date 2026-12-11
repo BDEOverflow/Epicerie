@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -232,6 +233,111 @@ func TestRefusingOrderRestoresStockOnlyOnce(t *testing.T) {
 		}
 	}
 	assertLevel(t, store, "red-bull", 3)
+}
+
+func TestRefusingOnlinePaidOrderRefundsAndSaysSo(t *testing.T) {
+	notifier := &testNotifier{}
+	provider := &testPaymentProvider{paymentURL: "https://pay.example/checkout"}
+	server := &checkoutServer{stock: newTestStore(t, 3), paymentProvider: provider, notifier: notifier, publicURL: "https://shop.example"}
+
+	// a paid online order goes through settle, like in production
+	if code := sendCheckout(t, server, onlineRedBulls).Code; code != http.StatusOK {
+		t.Fatalf("checkout = %d, want 200", code)
+	}
+	token, err := server.stock.orderToken(context.Background(), "checkout-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.paid = true
+	if _, err := server.settle(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+
+	bot := &shopBot{guildID: "guild", store: server.stock, refunder: server}
+	card := bot.orderCard(checkoutRequest{Name: "Camille", Room: "B12", PaymentMethod: "online", Items: twoRedBullsOrder.Items}, 300, token)
+	interaction := &discordgo.Interaction{
+		Type:    discordgo.InteractionMessageComponent,
+		GuildID: "guild",
+		Data:    discordgo.MessageComponentInteractionData{CustomID: refuseOrderPrefix + token},
+		Message: &discordgo.Message{ID: "order", Embeds: card.Embeds},
+		Member:  &discordgo.Member{User: &discordgo.User{ID: "1"}},
+	}
+
+	response := bot.respond(context.Background(), interaction)
+	if response == nil || response.Type != discordgo.InteractionResponseUpdateMessage {
+		t.Fatalf("response = %+v, want original message update", response)
+	}
+	if !strings.Contains(response.Data.Content, "remboursé") {
+		t.Fatalf("response content = %q, want a refund confirmation", response.Data.Content)
+	}
+	if len(provider.refunds) != 1 {
+		t.Fatalf("refunds = %v, want checkout-1 refunded once", provider.refunds)
+	}
+
+	// refusing again must not refund twice
+	bot.respond(context.Background(), interaction)
+	if len(provider.refunds) != 1 {
+		t.Fatalf("refunds = %v, want a single refund", provider.refunds)
+	}
+}
+
+func TestRefusingCashOrderDoesNotRefund(t *testing.T) {
+	provider := &testPaymentProvider{}
+	store := newTestStore(t, 3)
+	if err := store.move(context.Background(), negated(twoRedBullsOrder.Items), "sale", "ref"); err != nil {
+		t.Fatal(err)
+	}
+	bot := &shopBot{guildID: "guild", store: store, refunder: &checkoutServer{stock: store, paymentProvider: provider}}
+
+	card := bot.orderCard(twoRedBullsOrder, 300, "ref")
+	response := bot.respond(context.Background(), &discordgo.Interaction{
+		Type:    discordgo.InteractionMessageComponent,
+		GuildID: "guild",
+		Data:    discordgo.MessageComponentInteractionData{CustomID: refuseOrderPrefix + "ref"},
+		Message: &discordgo.Message{ID: "order", Embeds: card.Embeds},
+		Member:  &discordgo.Member{User: &discordgo.User{ID: "1"}},
+	})
+	if response == nil || strings.Contains(response.Data.Content, "remboursé") {
+		t.Fatalf("response = %+v, want no refund mention", response)
+	}
+	if len(provider.refunds) != 0 {
+		t.Fatalf("refunds = %v, want none for cash", provider.refunds)
+	}
+}
+
+func TestRefundFailureKeepsTheOrderCard(t *testing.T) {
+	provider := &testPaymentProvider{refundErr: errors.New("SumUp down")}
+	store := newTestStore(t, 3)
+	if err := store.move(context.Background(), negated(twoRedBullsOrder.Items), "sale", "ref"); err != nil {
+		t.Fatal(err)
+	}
+	server := &checkoutServer{stock: store, paymentProvider: provider}
+	online := checkoutRequest{Name: "Camille", Room: "B12", PaymentMethod: "online", Items: twoRedBullsOrder.Items}
+	held := heldOrder{Order: online, TotalCents: 300, CheckoutID: "checkout-1", Sent: true}
+	if err := store.holdOrder(context.Background(), "ref", held, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	bot := &shopBot{guildID: "guild", store: store, refunder: server}
+	card := bot.orderCard(online, 300, "ref")
+	interaction := &discordgo.Interaction{
+		Type:    discordgo.InteractionMessageComponent,
+		GuildID: "guild",
+		Data:    discordgo.MessageComponentInteractionData{CustomID: refuseOrderPrefix + "ref"},
+		Message: &discordgo.Message{ID: "order", Embeds: card.Embeds},
+		Member:  &discordgo.Member{User: &discordgo.User{ID: "1"}},
+	}
+
+	response := bot.respond(context.Background(), interaction)
+	if response == nil || response.Data.Content != "Commande refusée, mais le remboursement a échoué. Rembourse l'acheteur depuis le tableau de bord SumUp, ou reclique sur Refuser pour réessayer." {
+		t.Fatalf("response = %+v, want the refund failure reply", response)
+	}
+
+	// a second click retries the refund and then clears the card
+	provider.refundErr = nil
+	response = bot.respond(context.Background(), interaction)
+	if response == nil || !strings.Contains(response.Data.Content, "remboursé") || len(response.Data.Components) != 0 {
+		t.Fatalf("response = %+v, want the retry to confirm the refund", response)
+	}
 }
 
 func TestOrderIsRefusedWhenNotificationFails(t *testing.T) {

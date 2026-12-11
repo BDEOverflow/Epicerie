@@ -199,6 +199,8 @@ type testPaymentProvider struct {
 	paymentURL string
 	request    paymentLinkRequest
 	paid       bool
+	refunds    []string
+	refundErr  error
 }
 
 func (p *testPaymentProvider) CreatePaymentLink(_ context.Context, request paymentLinkRequest) (paymentLink, error) {
@@ -208,4 +210,12 @@ func (p *testPaymentProvider) CreatePaymentLink(_ context.Context, request payme
 
 func (p *testPaymentProvider) IsPaid(_ context.Context, checkoutID string) (bool, error) {
 	return p.paid && checkoutID == "checkout-1", nil
+}
+
+func (p *testPaymentProvider) RefundPayment(_ context.Context, checkoutID string) error {
+	if p.refundErr != nil {
+		return p.refundErr
+	}
+	p.refunds = append(p.refunds, checkoutID)
+	return nil
 }

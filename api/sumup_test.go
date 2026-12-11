@@ -163,3 +163,49 @@ func TestSumUpProviderOnlyTrustsPaidStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestSumUpProviderRefundsThePaidTransaction(t *testing.T) {
+	var refundedTransaction string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer key" {
+			t.Errorf("authorization header = %q", r.Header.Get("Authorization"))
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/checkout-1":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"transactions":[{"id":"tx-failed","status":"FAILED"},{"id":"tx-paid","status":"SUCCESSFUL"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/refund/tx-paid":
+			refundedTransaction = "tx-paid"
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	provider := &sumUpProvider{
+		apiKey:         "key",
+		client:         server.Client(),
+		endpoint:       server.URL,
+		refundEndpoint: server.URL + "/refund/",
+	}
+	if err := provider.RefundPayment(context.Background(), "checkout-1"); err != nil {
+		t.Fatal(err)
+	}
+	if refundedTransaction != "tx-paid" {
+		t.Fatalf("refunded transaction = %q, want the successful one", refundedTransaction)
+	}
+}
+
+func TestSumUpProviderRejectsCheckoutWithoutPaidTransaction(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"transactions":[]}`))
+	}))
+	defer server.Close()
+
+	provider := &sumUpProvider{apiKey: "key", client: server.Client(), endpoint: server.URL, refundEndpoint: server.URL + "/refund/"}
+	if err := provider.RefundPayment(context.Background(), "checkout-1"); err == nil {
+		t.Fatal("expected a checkout without transactions to fail")
+	}
+}

@@ -28,6 +28,8 @@ type heldOrder struct {
 	CheckoutID string          `json:"checkout_id"`
 	// a sent order is kept until it expires, so the returning buyer still gets their page
 	Sent bool `json:"sent"`
+	// set once SumUp refunded the buyer, so refusing twice cannot refund twice
+	Refunded bool `json:"refunded"`
 }
 
 var (
@@ -164,6 +166,31 @@ func (s *checkoutServer) settle(ctx context.Context, token string) (heldOrder, e
 	}
 	held.Sent = true
 	return held, s.stock.holdOrder(ctx, token, held, expiresAt)
+}
+
+// RefundOrder gives back the money of a refused online order, once. Cash orders
+// and forgotten order records have nothing to refund.
+func (s *checkoutServer) RefundOrder(ctx context.Context, orderRef string) error {
+	// a refund must not race a settle or another refusal of the same order
+	s.settling.Lock()
+	defer s.settling.Unlock()
+
+	held, expiresAt, err := s.stock.heldOrder(ctx, orderRef)
+	if err != nil {
+		return err
+	}
+	if held.CheckoutID == "" || held.Refunded {
+		return nil
+	}
+	refunder, ok := s.paymentProvider.(paymentRefunder)
+	if !ok {
+		return errors.New("payment provider cannot refund")
+	}
+	if err := refunder.RefundPayment(ctx, held.CheckoutID); err != nil {
+		return fmt.Errorf("refund %s: %w", orderRef, err)
+	}
+	held.Refunded = true
+	return s.stock.holdOrder(ctx, orderRef, held, expiresAt)
 }
 
 func (s *checkoutServer) handleConfirm(w http.ResponseWriter, r *http.Request) {

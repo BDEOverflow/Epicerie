@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -18,11 +19,18 @@ const (
 
 	buyerField           = "Nom"
 	statusField          = "Statut"
+	paymentField         = "Paiement"
 	deliveryPersonPrefix = "En cours de livraison par "
+	onlinePaymentValue   = "Payée en ligne (SumUp)"
 )
 
 type orderNotifier interface {
 	NotifyOrder(context.Context, checkoutRequest, int, string) error
+}
+
+// orderRefunder is the server side of giving a refused buyer their money back
+type orderRefunder interface {
+	RefundOrder(context.Context, string) error
 }
 
 func (b *shopBot) NotifyOrder(ctx context.Context, order checkoutRequest, totalCents int, orderRef string) error {
@@ -38,7 +46,7 @@ func (b *shopBot) NotifyOrder(ctx context.Context, order checkoutRequest, totalC
 func (b *shopBot) orderCard(order checkoutRequest, totalCents int, orderRef string) *discordgo.MessageSend {
 	payment := "Espèces à la livraison"
 	if order.PaymentMethod == "online" {
-		payment = "Payée en ligne (SumUp)"
+		payment = onlinePaymentValue
 	}
 	var items strings.Builder
 	for _, item := range order.Items {
@@ -67,7 +75,7 @@ func (b *shopBot) orderCard(order checkoutRequest, totalCents int, orderRef stri
 		&discordgo.MessageEmbedField{Name: "Commande", Value: items.String()},
 		// splits the integer cents into euros and cents
 		&discordgo.MessageEmbedField{Name: "Total", Value: fmt.Sprintf("**%d,%02d €**", totalCents/100, totalCents%100), Inline: true},
-		&discordgo.MessageEmbedField{Name: "Paiement", Value: payment, Inline: true},
+		&discordgo.MessageEmbedField{Name: paymentField, Value: payment, Inline: true},
 	)
 
 	embed := &discordgo.MessageEmbed{
@@ -117,7 +125,41 @@ func (b *shopBot) refuseOrder(ctx context.Context, interaction *discordgo.Intera
 		log.Printf("order %s refused by Discord user %s", orderRef, interaction.Member.User.ID)
 	}
 	content := fmt.Sprintf("Commande de %s refusée", buyerName(interaction.Message.Embeds[0]))
+	// clicking Refuser again retries a failed refund: RefundOrder refunds only once
+	if paidOnline(interaction.Message.Embeds) && b.refunder != nil {
+		refundCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := b.refunder.RefundOrder(refundCtx, orderRef); err != nil {
+			if errors.Is(err, errUnknownOrder) {
+				log.Printf("refund order %s: no payment record left, refund manually", orderRef)
+			} else {
+				log.Printf("refund order %s: %v", orderRef, err)
+				return refundFailedReply()
+			}
+		} else {
+			content += ", l'acheteur est remboursé"
+		}
+	}
 	return updateOrder(content, []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{})
+}
+
+// the payment field on the card tells a paid online order from cash, which survives an API restart
+func paidOnline(embeds []*discordgo.MessageEmbed) bool {
+	for _, embed := range embeds {
+		for _, field := range embed.Fields {
+			if field.Name == paymentField {
+				return field.Value == onlinePaymentValue
+			}
+		}
+	}
+	return false
+}
+
+func refundFailedReply() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: "Commande refusée, mais le remboursement a échoué. Rembourse l'acheteur depuis le tableau de bord SumUp, ou reclique sur Refuser pour réessayer.", Flags: discordgo.MessageFlagsEphemeral},
+	}
 }
 
 // reads the names back from the card, which survives an API restart

@@ -44,6 +44,8 @@ type shopBot struct {
 	channelID string
 	guildID   string
 	couriers  sync.Map
+	// refunds an online order when a delivery person refuses it; nil when SumUp is not configured
+	refunder orderRefunder
 	// Discord user ID to ping for a delivery person's name; a name missing here is shown without a ping
 	deliveryPersonMentions map[string]string
 	startedAt              time.Time

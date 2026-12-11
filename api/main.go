@@ -85,6 +85,11 @@ type paymentLink struct {
 	URL string
 }
 
+// paymentRefunder is the optional capability of giving money back, implemented by sumUpProvider
+type paymentRefunder interface {
+	RefundPayment(context.Context, string) error
+}
+
 type checkoutServer struct {
 	settling        sync.Mutex
 	publicURL       string
@@ -142,6 +147,7 @@ func main() {
 	}
 	if bot != nil {
 		server.notifier = bot
+		bot.refunder = server
 		server.onShopChange = bot.refresh
 		go bot.start()
 		defer bot.session.Close()

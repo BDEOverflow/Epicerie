@@ -117,3 +117,53 @@ func TestUnpaidOrderExpiresAndReleasesStock(t *testing.T) {
 		t.Fatalf("confirm after expiry = %d, want 404", code)
 	}
 }
+
+func TestRefusingOnlineOrderRefundsTheBuyerOnce(t *testing.T) {
+	notifier := &testNotifier{}
+	server, token, provider := startOnlineOrder(t, notifier)
+	provider.paid = true
+	if code := webhook(server, "checkout-1"); code != http.StatusNoContent {
+		t.Fatalf("webhook = %d, want 204", code)
+	}
+
+	if err := server.RefundOrder(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.refunds) != 1 || provider.refunds[0] != "checkout-1" {
+		t.Fatalf("refunds = %v, want checkout-1 once", provider.refunds)
+	}
+	if err := server.RefundOrder(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.refunds) != 1 {
+		t.Fatalf("refunds = %v, want a single refund for a repeated refusal", provider.refunds)
+	}
+}
+
+func TestRefundFailureCanBeRetried(t *testing.T) {
+	server, token, provider := startOnlineOrder(t, &testNotifier{})
+	provider.paid = true
+	provider.refundErr = errors.New("SumUp down")
+	if code := webhook(server, "checkout-1"); code != http.StatusNoContent {
+		t.Fatalf("webhook = %d, want 204", code)
+	}
+
+	if err := server.RefundOrder(context.Background(), token); err == nil {
+		t.Fatal("want the refund to fail")
+	}
+	provider.refundErr = nil
+	if err := server.RefundOrder(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.refunds) != 1 {
+		t.Fatalf("refunds = %v, want one retry to succeed", provider.refunds)
+	}
+}
+
+func TestCashOrderHasNothingToRefund(t *testing.T) {
+	server := &checkoutServer{stock: newTestStore(t, 3), paymentProvider: &testPaymentProvider{}}
+
+	if err := server.RefundOrder(context.Background(), "never-held"); !errors.Is(err, errUnknownOrder) {
+		t.Fatalf("err = %v, want errUnknownOrder", err)
+	}
+}

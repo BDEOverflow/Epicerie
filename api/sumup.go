@@ -18,14 +18,16 @@ import (
 
 const (
 	sumUpCheckoutEndpoint = "https://api.sumup.com/v0.1/checkouts"
+	sumUpRefundEndpoint   = "https://api.sumup.com/v0.1/me/refund/"
 	maxSumUpResponseBytes = 64 * 1024
 )
 
 type sumUpProvider struct {
-	apiKey       string
-	merchantCode string
-	client       *http.Client
-	endpoint     string
+	apiKey         string
+	merchantCode   string
+	client         *http.Client
+	endpoint       string
+	refundEndpoint string
 }
 
 type sumUpCreateCheckoutRequest struct {
@@ -176,6 +178,91 @@ func (p *sumUpProvider) IsPaid(ctx context.Context, checkoutID string) (bool, er
 		return false, fmt.Errorf("decode SumUp response: %w", err)
 	}
 	return result.Status == "PAID", nil
+}
+
+// RefundPayment gives back the full amount the buyer paid on this checkout.
+func (p *sumUpProvider) RefundPayment(ctx context.Context, checkoutID string) error {
+	transactionID, err := p.paidTransaction(ctx, checkoutID)
+	if err != nil {
+		return err
+	}
+	endpoint := p.refundEndpoint
+	if endpoint == "" {
+		endpoint = sumUpRefundEndpoint
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+url.PathEscape(transactionID), nil)
+	if err != nil {
+		return fmt.Errorf("create SumUp refund request: %w", err)
+	}
+	// an empty body refunds the whole transaction
+	request.Header.Set("Authorization", "Bearer "+p.apiKey)
+	request.Header.Set("Accept", "application/json")
+
+	client := p.client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("send SumUp refund: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return fmt.Errorf("SumUp refund API returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+// paidTransaction finds the successful payment transaction of a checkout, which SumUp refunds by ID
+func (p *sumUpProvider) paidTransaction(ctx context.Context, checkoutID string) (string, error) {
+	endpoint := p.endpoint
+	if endpoint == "" {
+		endpoint = sumUpCheckoutEndpoint
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/"+url.PathEscape(checkoutID), nil)
+	if err != nil {
+		return "", fmt.Errorf("create SumUp request: %w", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+p.apiKey)
+	request.Header.Set("Accept", "application/json")
+
+	client := p.client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("send SumUp request: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("SumUp API returned HTTP %d", response.StatusCode)
+	}
+	var result struct {
+		Transactions []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"transactions"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxSumUpResponseBytes)).Decode(&result); err != nil {
+		return "", fmt.Errorf("decode SumUp response: %w", err)
+	}
+	fallback := ""
+	for _, transaction := range result.Transactions {
+		if transaction.ID == "" {
+			continue
+		}
+		if transaction.Status == "SUCCESSFUL" {
+			return transaction.ID, nil
+		}
+		if fallback == "" {
+			fallback = transaction.ID
+		}
+	}
+	if fallback == "" {
+		return "", errors.New("SumUp checkout has no transaction to refund")
+	}
+	return fallback, nil
 }
 
 func newCheckoutReference() (string, error) {
