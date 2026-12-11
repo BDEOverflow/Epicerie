@@ -18,7 +18,7 @@ import (
 
 const (
 	sumUpCheckoutEndpoint = "https://api.sumup.com/v0.1/checkouts"
-	sumUpRefundEndpoint   = "https://api.sumup.com/v0.1/me/refund/"
+	sumUpRefundEndpoint   = "https://api.sumup.com/v1.0/merchants/"
 	maxSumUpResponseBytes = 64 * 1024
 )
 
@@ -190,12 +190,14 @@ func (p *sumUpProvider) RefundPayment(ctx context.Context, checkoutID string) er
 	if endpoint == "" {
 		endpoint = sumUpRefundEndpoint
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+url.PathEscape(transactionID), nil)
+	endpoint += url.PathEscape(p.merchantCode) + "/payments/" + url.PathEscape(transactionID) + "/refunds"
+	// an empty object refunds the whole transaction
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader("{}"))
 	if err != nil {
 		return fmt.Errorf("create SumUp refund request: %w", err)
 	}
-	// an empty body refunds the whole transaction
 	request.Header.Set("Authorization", "Bearer "+p.apiKey)
+	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 
 	client := p.client
@@ -208,7 +210,9 @@ func (p *sumUpProvider) RefundPayment(ctx context.Context, checkoutID string) er
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return fmt.Errorf("SumUp refund API returned HTTP %d", response.StatusCode)
+		// the status alone does not say why SumUp refused
+		reason, _ := io.ReadAll(io.LimitReader(response.Body, 1024))
+		return fmt.Errorf("SumUp refund API returned HTTP %d: %q", response.StatusCode, reason)
 	}
 	return nil
 }

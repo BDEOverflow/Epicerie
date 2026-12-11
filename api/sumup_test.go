@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -174,9 +175,12 @@ func TestSumUpProviderRefundsThePaidTransaction(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/checkout-1":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"transactions":[{"id":"tx-failed","status":"FAILED"},{"id":"tx-paid","status":"SUCCESSFUL"}]}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/refund/tx-paid":
+		case r.Method == http.MethodPost && r.URL.Path == "/merchants/merchant/payments/tx-paid/refunds":
+			if body, _ := io.ReadAll(r.Body); string(body) != "{}" {
+				t.Errorf("refund body = %q, want an empty object for a full refund", body)
+			}
 			refundedTransaction = "tx-paid"
-			w.WriteHeader(http.StatusNoContent)
+			w.WriteHeader(http.StatusCreated)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -186,15 +190,34 @@ func TestSumUpProviderRefundsThePaidTransaction(t *testing.T) {
 
 	provider := &sumUpProvider{
 		apiKey:         "key",
+		merchantCode:   "merchant",
 		client:         server.Client(),
 		endpoint:       server.URL,
-		refundEndpoint: server.URL + "/refund/",
+		refundEndpoint: server.URL + "/merchants/",
 	}
 	if err := provider.RefundPayment(context.Background(), "checkout-1"); err != nil {
 		t.Fatal(err)
 	}
 	if refundedTransaction != "tx-paid" {
 		t.Fatalf("refunded transaction = %q, want the successful one", refundedTransaction)
+	}
+}
+
+func TestSumUpProviderReportsWhyARefundFailed(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"transactions":[{"id":"tx-paid","status":"SUCCESSFUL"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"detail":"not refundable"}`))
+	}))
+	defer server.Close()
+
+	provider := &sumUpProvider{apiKey: "key", merchantCode: "merchant", client: server.Client(), endpoint: server.URL, refundEndpoint: server.URL + "/merchants/"}
+	err := provider.RefundPayment(context.Background(), "checkout-1")
+	if err == nil || !strings.Contains(err.Error(), "409") || !strings.Contains(err.Error(), "not refundable") {
+		t.Fatalf("error = %v, want the status and SumUp's reason", err)
 	}
 }
 
