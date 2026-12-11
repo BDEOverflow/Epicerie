@@ -51,7 +51,7 @@ Never put either value in React code or expose them in API responses.
 When a delivery person clicks Refuser on a paid online order, the bot asks the
 checkout server to refund the buyer: `RefundOrder` in `api/orders.go` finds the
 `held_orders` record, and `api/sumup.go` refunds the checkout's successful
-transaction through `POST /v0.1/me/refund/{transaction_id}`. The refund is
+transaction through `POST /v1.0/merchants/{merchant_code}/payments/{transaction_id}/refunds`. The refund is
 marked in the record once SumUp accepts it, so clicking again never refunds
 twice; a failed refund can be retried by clicking Refuser again. Cash orders
 and expired records have nothing to refund, and the restock from a refusal
