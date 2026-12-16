@@ -40,6 +40,12 @@ export async function shopOpen(): Promise<boolean> {
   return (await response.json()).open
 }
 
+export type DeliveryPerson = { name: string; discord_id: string }
+
+export function adminDeliveryPeople(token: string, person?: DeliveryPerson) {
+  return request<DeliveryPerson[]>('/api/admin/delivery-people', token, person)
+}
+
 export async function setShopOpen(token: string, open: boolean) {
   return (await request<{ open: boolean }>('/api/admin/shop', token, { open })).open
 }

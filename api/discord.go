@@ -60,10 +60,10 @@ func (b *shopBot) orderCard(order checkoutRequest, totalCents int, orderRef stri
 	// a ping must be in the message content: Discord never notifies for a mention inside an embed
 	var content string
 	allowedMentions := noPings()
-	// order.DeliveryPerson was checked against the deliveryPeople whitelist before the order was accepted
+	// order.DeliveryPerson was checked against the delivery_people table before the order was accepted
 	if order.DeliveryPerson != "" {
 		deliveryPersonValue := literal(order.DeliveryPerson)
-		if id, mapped := b.deliveryPersonMentions[order.DeliveryPerson]; mapped && id != "" {
+		if id := b.discordID(order.DeliveryPerson); id != "" {
 			content = "<@" + id + ">"
 			deliveryPersonValue = content + " (" + deliveryPersonValue + ")"
 			// pinging only the one looked-up delivery person, nobody else
@@ -93,6 +93,18 @@ func (b *shopBot) orderCard(order checkoutRequest, totalCents int, orderRef stri
 		}}},
 		AllowedMentions: allowedMentions,
 	}
+}
+
+// a name without an ID, or a failed read, only costs the ping: the order still goes out
+func (b *shopBot) discordID(name string) string {
+	if b.store == nil {
+		return ""
+	}
+	person, _, err := b.store.deliveryPerson(context.Background(), name)
+	if err != nil {
+		log.Printf("read delivery person: %v", err)
+	}
+	return person.DiscordID
 }
 
 func (b *shopBot) takeOrder(interaction *discordgo.Interaction) *discordgo.InteractionResponse {
@@ -167,7 +179,7 @@ func deliveredOrder(interaction *discordgo.Interaction) *discordgo.InteractionRe
 	if interaction.Message == nil || len(interaction.Message.Embeds) == 0 {
 		return nil
 	}
-	content := fmt.Sprintf("Commande de %s livrée par %s", buyerName(interaction.Message.Embeds[0]), deliveryPerson(interaction.Message.Embeds[0]))
+	content := fmt.Sprintf("Commande de %s livrée par %s", buyerName(interaction.Message.Embeds[0]), assignedPerson(interaction.Message.Embeds[0]))
 	return updateOrder(content, []*discordgo.MessageEmbed{}, []discordgo.MessageComponent{})
 }
 
@@ -180,7 +192,7 @@ func buyerName(embed *discordgo.MessageEmbed) string {
 	return "client"
 }
 
-func deliveryPerson(embed *discordgo.MessageEmbed) string {
+func assignedPerson(embed *discordgo.MessageEmbed) string {
 	for _, field := range embed.Fields {
 		if field.Name == statusField {
 			return strings.TrimPrefix(field.Value, deliveryPersonPrefix)

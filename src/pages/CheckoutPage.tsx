@@ -3,10 +3,11 @@ import { Button } from '../Button'
 import { maxPerOrder, type CartItem } from '../cart'
 import { formatPrice } from '../catalog'
 import { placeOrder, type PaymentMethod } from '../checkout'
-import { deliveryPeople, deliveryPersonSupplementCents } from '../deliveryPeople'
+import { deliveryPersonSupplementCents } from '../deliveryPeople'
 import type { Page } from '../navigation'
 import { ProductArtwork } from '../ProductArtwork'
 import { QuantityControl } from '../QuantityControl'
+import { useDeliveryPeople } from '../useDeliveryPeople'
 import type { Stock } from '../useStock'
 
 type Props = {
@@ -45,6 +46,7 @@ export function CheckoutPage({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [checkoutError, setCheckoutError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const deliveryPeople = useDeliveryPeople()
   // display only: the actual price always comes from the server's response, never from here
   const displayTotalCents = totalCents + (deliveryPerson ? deliveryPersonSupplementCents : 0)
 

@@ -3,10 +3,12 @@ import { Button } from '../Button'
 import { products } from '../catalog'
 import type { Stock } from '../useStock'
 import { adminStock, setShopOpen, shopOpen, UnauthorizedError } from './adminApi'
+import { DeliveryPeoplePage } from './DeliveryPeoplePage'
 import { LoginForm } from './LoginForm'
 import { ShopToggle } from './ShopToggle'
 import { clearToken, loadToken, saveToken } from './storedToken'
 import { StockRow } from './StockRow'
+import { useAdminPage } from './useAdminPage'
 
 export function AdminApp() {
   const [token, setToken] = useState(loadToken)
@@ -14,6 +16,7 @@ export function AdminApp() {
   const [open, setOpen] = useState<boolean | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const page = useAdminPage()
 
   const logout = useCallback(() => {
     clearToken()
@@ -62,7 +65,7 @@ export function AdminApp() {
   return (
     <main className="admin">
       <header className="admin-heading">
-        <h1 className="type-h1">Boutique</h1>
+        <h1 className="type-h1">{page === 'livreurs' ? 'Livreurs' : 'Boutique'}</h1>
         {token && (
           <div className="admin-actions">
             <Button disabled={busy} onClick={load} size="sm">Actualiser</Button>
@@ -72,10 +75,17 @@ export function AdminApp() {
       </header>
       {error && <p className="form-error type-small" role="alert">{error}</p>}
       {!token && <LoginForm onSubmit={login} />}
-      {token && open !== null && (
+      {token && (
+        <nav className="admin-nav type-body">
+          <a aria-current={page === 'boutique' ? 'page' : undefined} href="#boutique">Boutique</a>
+          <a aria-current={page === 'livreurs' ? 'page' : undefined} href="#livreurs">Livreurs</a>
+        </nav>
+      )}
+      {token && page === 'livreurs' && <DeliveryPeoplePage disabled={busy} run={run} token={token} />}
+      {token && page === 'boutique' && open !== null && (
         <ShopToggle disabled={busy} onToggle={() => run(setShopOpen(token, !open), setOpen)} open={open} />
       )}
-      {token && stock && (
+      {token && page === 'boutique' && stock && (
         <ul className="admin-list">
           {products.map((product) => (
             <StockRow

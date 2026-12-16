@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS held_orders (
 	payload    TEXT    NOT NULL,
 	expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS delivery_people (
+	name       TEXT PRIMARY KEY,
+	discord_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS refused_orders (
 	order_ref TEXT PRIMARY KEY
 );
@@ -52,7 +56,12 @@ func openStockStore(path string) (*stockStore, error) {
 		db.Close()
 		return nil, fmt.Errorf("prepare stock database %q: %w", path, err)
 	}
-	return &stockStore{db: db}, nil
+	store := &stockStore{db: db}
+	if err := store.seedDeliveryPeople(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return store, nil
 }
 
 // move records one movement per item, all or nothing, and never lets a level drop below zero.

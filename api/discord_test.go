@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +78,7 @@ func TestOrderCardShowsRequestedDeliveryPerson(t *testing.T) {
 }
 
 func TestOrderCardPingsMappedDeliveryPerson(t *testing.T) {
-	bot := &shopBot{deliveryPersonMentions: map[string]string{"Jules": "123456789012345678"}}
+	bot := botWithJules(t, "123456789012345678")
 	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
 	card := bot.orderCard(order, 250, "ref")
 
@@ -108,73 +106,21 @@ func TestOrderCardPingsMappedDeliveryPerson(t *testing.T) {
 	}
 }
 
-func TestDeliveryPersonMentionsFromFileRejectsUnknownName(t *testing.T) {
-	path := writeDeliveryPeopleFile(t, `{"Robert":"123456789012345678"}`)
-	if _, err := deliveryPersonMentionsFromFile(path); err == nil {
-		t.Fatal("want an error for a name outside the delivery people list")
-	}
-}
-
-func TestDeliveryPersonMentionsFromFileRejectsInvalidID(t *testing.T) {
-	tests := []string{
-		`{"Jules":"not-a-snowflake"}`,
-		`{"Jules":"123"}`,
-		`{"Jules":"1; DROP TABLE orders;"}`,
-	}
-	for _, contents := range tests {
-		t.Run(contents, func(t *testing.T) {
-			path := writeDeliveryPeopleFile(t, contents)
-			if _, err := deliveryPersonMentionsFromFile(path); err == nil {
-				t.Fatal("want an error for a malformed Discord user ID")
-			}
-		})
-	}
-}
-
-func TestDeliveryPersonMentionsFromFileAcceptsEmptyIDAsNotYetSet(t *testing.T) {
-	path := writeDeliveryPeopleFile(t, `{"Jules":""}`)
-	mentions, err := deliveryPersonMentionsFromFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	bot := &shopBot{deliveryPersonMentions: mentions}
-	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
-	card := bot.orderCard(order, 250, "ref")
-
-	if card.Content != "" {
-		t.Fatalf("content = %q, want no ping for an unset ID", card.Content)
-	}
-}
-
-func TestDeliveryPersonMentionsFromFileParsesValidMapping(t *testing.T) {
-	path := writeDeliveryPeopleFile(t, `{"Jules":"123456789012345678"}`)
-	mentions, err := deliveryPersonMentionsFromFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mentions["Jules"] != "123456789012345678" {
-		t.Fatalf("mentions = %+v", mentions)
-	}
-}
-
-func TestDeliveryPersonMentionsFromFileIsOptional(t *testing.T) {
-	mentions, err := deliveryPersonMentionsFromFile(filepath.Join(t.TempDir(), "missing.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mentions != nil {
-		t.Fatalf("mentions = %+v, want nil for a missing file", mentions)
-	}
-}
-
-func writeDeliveryPeopleFile(t *testing.T, contents string) string {
+func botWithJules(t *testing.T, discordID string) *shopBot {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "delivery_people.json")
-	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+	store := newTestStore(t, 0)
+	if err := store.saveDeliveryPerson(context.Background(), deliveryPerson{Name: "Jules", DiscordID: discordID}); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return &shopBot{store: store}
+}
+
+func TestOrderCardDoesNotPingWithoutAnID(t *testing.T) {
+	order := checkoutRequest{Name: "Camille", Room: "B12", DeliveryPerson: "Jules", Items: []checkoutItem{{"red-bull", 1}}}
+
+	if content := botWithJules(t, "").orderCard(order, 250, "ref").Content; content != "" {
+		t.Fatalf("content = %q, want no ping for an unset ID", content)
+	}
 }
 
 func TestOrderGoesFromTakenToDelivered(t *testing.T) {

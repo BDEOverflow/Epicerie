@@ -230,6 +230,11 @@ server {
         proxy_set_header Host $host;
     }
 
+    location = /api/delivery-people {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
     location = /healthz {
         proxy_pass http://127.0.0.1:8080;
     }
@@ -297,6 +302,12 @@ server {
 
 The admin page also closes and reopens the shop. A closed shop hides the products
 and refuses orders. It stays closed until you switch it back.
+
+Its **Livreurs** page adds delivery people with a name and a Discord user ID
+(Discord: **Developer Mode**, then right-click the person, **Copy User ID**).
+Adding an existing name replaces its ID. The first start fills the list from
+`api/delivery_people.json`, or from `DELIVERY_PEOPLE_FILE` if set; after that the
+database is the only source.
 
 The browser remembers the token for one week. Use "Quitter" on a shared computer.
 

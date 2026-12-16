@@ -29,6 +29,23 @@
   background: var(--color-surface);
 }
 
+.admin-nav,
+.admin-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.admin-nav a[aria-current] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.admin-person input {
+  flex: 1;
+  min-width: 0;
+}
+
 .admin-list {
   display: grid;
   gap: 8px;
