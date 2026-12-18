@@ -46,14 +46,6 @@ export const products: Product[] = [
     imageAlt: 'Canette Coca-Cola rouge',
   },
   {
-    id: 'oasis-tropical',
-    name: 'Oasis Tropical',
-    priceCents: 100,
-    category: 'boissons',
-    image: '/products/oasis-tropical.png',
-    imageAlt: 'Canette Oasis Tropical',
-  },
-  {
     id: 'fuze-tea',
     name: 'Fuze Tea',
     priceCents: 100,

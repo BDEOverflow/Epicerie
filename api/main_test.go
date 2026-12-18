@@ -31,7 +31,7 @@ func TestCheckoutUsesCatalogPrices(t *testing.T) {
 
 func TestCheckoutAcceptsUpdatedMenuProducts(t *testing.T) {
 	total, err := calculateTotal([]checkoutItem{
-		{ProductID: "oasis-tropical", Quantity: 1},
+		{ProductID: "oasis-pomme-cassis-framboise", Quantity: 1},
 		{ProductID: "red-bull-ice", Quantity: 1},
 		{ProductID: "red-bull-juneberry", Quantity: 1},
 	})
