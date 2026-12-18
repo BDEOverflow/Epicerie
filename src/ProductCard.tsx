@@ -15,6 +15,7 @@ export function ProductCard({ product, quantity, max, onChange }: Props) {
     <article className="product-card">
       <ProductArtwork image={product.image} label={product.imageAlt}>
         {quantity > 0 && <span className="in-cart type-label">{quantity} au panier</span>}
+        {product.isNew && <span className="new-badge type-label">Nouveau</span>}
       </ProductArtwork>
       <div className="product-info">
         <h3 className="type-h3">{product.name}</h3>

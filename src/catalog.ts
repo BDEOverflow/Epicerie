@@ -8,6 +8,7 @@ export type Product = {
   detail?: string
   image: string
   imageAlt: string
+  isNew?: boolean
 }
 
 export const products: Product[] = [
@@ -91,6 +92,7 @@ export const products: Product[] = [
     category: 'boissons',
     image: '/products/monster-ultra-zero.jpg',
     imageAlt: 'Canette Monster Energy Ultra Zéro blanche',
+    isNew: true,
   },
   {
     id: 'kinder-bueno',
@@ -99,6 +101,7 @@ export const products: Product[] = [
     category: 'snacks',
     image: '/products/kinder-bueno-classic.jpg',
     imageAlt: 'Barre Kinder Bueno classique',
+    isNew: true,
   },
   {
     id: 'oasis-pomme-cassis-framboise',
@@ -107,6 +110,7 @@ export const products: Product[] = [
     category: 'boissons',
     image: '/products/oasis-pomme-cassis-framboise.webp',
     imageAlt: 'Bouteille Oasis Pomme Cassis Framboise',
+    isNew: true,
   },
   {
     id: 'red-bull-juneberry',
@@ -115,6 +119,7 @@ export const products: Product[] = [
     category: 'boissons',
     image: '/products/red-bull-juneberry.jpeg',
     imageAlt: 'Canette Red Bull Juneberry',
+    isNew: true,
   },
   {
     id: 'freedent-menthe-verte',
@@ -123,6 +128,7 @@ export const products: Product[] = [
     category: 'snacks',
     image: '/products/freedent-menthe-verte.jpg',
     imageAlt: 'Paquet de chewing-gums Freedent menthe verte sans sucre',
+    isNew: true,
   },
 ]
 

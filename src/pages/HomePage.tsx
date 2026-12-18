@@ -34,7 +34,9 @@ export function HomePage({
   onQuantityChange,
   onNavigate,
 }: Props) {
-  const visibleProducts = products.filter((product) => product.category === category)
+  const visibleProducts = products
+    .filter((product) => product.category === category)
+    .sort((a, b) => Number(Boolean(b.isNew)) - Number(Boolean(a.isNew)))
 
   return (
     <main>
