@@ -61,11 +61,11 @@ func TestCheckoutTakesStock(t *testing.T) {
 
 func TestRefusedOrderTakesNothing(t *testing.T) {
 	store := newTestStore(t, 3)
-	err := store.move(context.Background(), []checkoutItem{{"haribo", -1}, {"red-bull", -4}}, "sale", "ref")
+	err := store.move(context.Background(), []checkoutItem{{"m-and-ms", -1}, {"red-bull", -4}}, "sale", "ref")
 	if !errors.Is(err, errInsufficientStock) {
 		t.Fatalf("error = %v, want insufficient stock", err)
 	}
-	assertLevel(t, store, "haribo", 3)
+	assertLevel(t, store, "m-and-ms", 3)
 }
 
 func TestFailedPaymentLinkReleasesStock(t *testing.T) {
@@ -108,7 +108,7 @@ func TestConcurrentBuyersCannotOversell(t *testing.T) {
 
 func TestStockCommandAndEndpoint(t *testing.T) {
 	store := newTestStore(t, 0)
-	if err := runStockCommand(context.Background(), store, []string{"stock", "add", "haribo", "12", "haribo", "-2"}, io.Discard); err != nil {
+	if err := runStockCommand(context.Background(), store, []string{"stock", "add", "m-and-ms", "12", "m-and-ms", "-2"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := runStockCommand(context.Background(), store, []string{"stock", "add", "nope", "1"}, io.Discard); err == nil {
@@ -121,7 +121,7 @@ func TestStockCommandAndEndpoint(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&levels); err != nil {
 		t.Fatal(err)
 	}
-	if levels["haribo"] != 10 || len(levels) != len(catalog) {
+	if levels["m-and-ms"] != 10 || len(levels) != len(catalog) {
 		t.Fatalf("levels = %v", levels)
 	}
 }

@@ -22,7 +22,7 @@ func TestAdminStock(t *testing.T) {
 		mux.ServeHTTP(response, request)
 		return response.Code
 	}
-	add := `{"product_id":"haribo","quantity":5}`
+	add := `{"product_id":"m-and-ms","quantity":5}`
 	valid := "Bearer " + token
 
 	for _, authorization := range []string{"", token, "Bearer wrong"} {
@@ -33,23 +33,23 @@ func TestAdminStock(t *testing.T) {
 			t.Fatalf("POST with %q = %d, want 401", authorization, code)
 		}
 	}
-	assertLevel(t, store, "haribo", 0)
+	assertLevel(t, store, "m-and-ms", 0)
 
 	for _, test := range []struct {
 		body string
 		want int
 	}{
 		{add, http.StatusOK},
-		{`{"product_id":"haribo","quantity":-6}`, http.StatusConflict},
+		{`{"product_id":"m-and-ms","quantity":-6}`, http.StatusConflict},
 		{`{"product_id":"nope","quantity":1}`, http.StatusBadRequest},
-		{`{"product_id":"haribo","quantity":0}`, http.StatusBadRequest},
-		{`{"product_id":"haribo","quantity":1001}`, http.StatusBadRequest},
+		{`{"product_id":"m-and-ms","quantity":0}`, http.StatusBadRequest},
+		{`{"product_id":"m-and-ms","quantity":1001}`, http.StatusBadRequest},
 	} {
 		if code := send(http.MethodPost, valid, test.body); code != test.want {
 			t.Fatalf("POST %s = %d, want %d", test.body, code, test.want)
 		}
 	}
-	assertLevel(t, store, "haribo", 5)
+	assertLevel(t, store, "m-and-ms", 5)
 
 	disabled := http.NewServeMux()
 	server.registerAdmin(disabled, "")

@@ -25,18 +25,20 @@ type product struct {
 }
 
 var catalog = map[string]product{
-	"kinder-bueno-white":     {name: "Kinder Bueno White", priceCents: 100},
-	"madeleine":              {name: "Madeleines", priceCents: 100},
-	"haribo":                 {name: "Haribo", priceCents: 100},
-	"chips":                  {name: "Chips", priceCents: 100},
-	"m-and-ms":               {name: "M&Ms", priceCents: 100},
-	"coca-cola":              {name: "Coca-Cola", priceCents: 100},
-	"oasis-tropical":         {name: "Oasis Tropical", priceCents: 100},
-	"fuze-tea":               {name: "Fuze Tea", priceCents: 100},
-	"lipton-watermelon-mint": {name: "Lipton Pastèque Menthe", priceCents: 100},
-	"red-bull":               {name: "Red Bull", priceCents: 150},
-	"red-bull-ice":           {name: "Red Bull Mûre Givrée & Vanille", priceCents: 150},
-	"red-bull-coco-acai":     {name: "Red Bull Coco-Açaï", priceCents: 150},
+	"kinder-bueno-white":           {name: "Kinder Bueno White", priceCents: 100},
+	"madeleine":                    {name: "Madeleines", priceCents: 100},
+	"m-and-ms":                     {name: "M&Ms", priceCents: 100},
+	"coca-cola":                    {name: "Coca-Cola", priceCents: 100},
+	"oasis-tropical":               {name: "Oasis Tropical", priceCents: 100},
+	"fuze-tea":                     {name: "Fuze Tea", priceCents: 100},
+	"lipton-watermelon-mint":       {name: "Lipton Pastèque Menthe", priceCents: 100},
+	"red-bull":                     {name: "Red Bull", priceCents: 150},
+	"red-bull-ice":                 {name: "Red Bull Mûre Givrée & Vanille", priceCents: 150},
+	"monster-ultra-zero":           {name: "Monster Energy Ultra Zéro", priceCents: 200},
+	"kinder-bueno":                 {name: "Kinder Bueno", priceCents: 100},
+	"oasis-pomme-cassis-framboise": {name: "Oasis Pomme Cassis Framboise", priceCents: 100},
+	"red-bull-juneberry":           {name: "Red Bull Juneberry", priceCents: 150},
+	"freedent-menthe-verte":        {name: "Freedent Chewing-Gum menthe verte sans sucre", priceCents: 100},
 }
 
 // paying buyer's choice of delivery person, never free: the price always includes the supplement below
