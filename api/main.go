@@ -29,7 +29,6 @@ var catalog = map[string]product{
 	"madeleine":                    {name: "Madeleines", priceCents: 100},
 	"m-and-ms":                     {name: "M&Ms", priceCents: 100},
 	"coca-cola":                    {name: "Coca-Cola", priceCents: 100},
-	"oasis-tropical":               {name: "Oasis Tropical", priceCents: 100},
 	"fuze-tea":                     {name: "Fuze Tea", priceCents: 100},
 	"lipton-watermelon-mint":       {name: "Lipton Pastèque Menthe", priceCents: 100},
 	"red-bull":                     {name: "Red Bull", priceCents: 150},
