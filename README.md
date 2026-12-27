@@ -22,10 +22,10 @@ docker compose up -d --build
 docker compose exec api epicerie-api stock add red-bull 24 coca-cola 10
 ```
 
-The shop listens on `127.0.0.1:8081` and the admin page on `127.0.0.1:8082`.
-Change them with `SHOP_PORT` and `ADMIN_PORT`. Put an HTTPS reverse proxy in
-front, one domain per port, and set `PUBLIC_URL` to the shop address. The proxy
-must send `X-Forwarded-For`, or all buyers share one rate limit.
+No port is published on the host. A reverse proxy on the Docker network, such as
+Traefik, reaches `web` on port 80 for the shop and 8081 for the admin page. Set
+`PUBLIC_URL` to the shop address. The proxy must send `X-Forwarded-For`, or all
+buyers share one rate limit.
 
 Variables come from the shell, then `.env`, then `api/.env`, in that order of
 precedence. Both files are optional.

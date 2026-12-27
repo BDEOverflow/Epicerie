@@ -30,9 +30,8 @@ services:
     build:
       context: .
       target: web
-    ports:
-      - "127.0.0.1:${SHOP_PORT:-8081}:80"
-      - "127.0.0.1:${ADMIN_PORT:-8082}:8081"
+    # reached by Traefik over the Docker network: shop on 80, admin on 8081
+    expose: ["80", "8081"]
     depends_on:
       api:
         condition: service_healthy
