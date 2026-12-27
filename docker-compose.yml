@@ -1,0 +1,42 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+    # later entries win: api/.env, then .env, then the shell
+    env_file:
+      - path: api/.env
+        required: false
+      - path: .env
+        required: false
+      - deploy/shell.env
+    environment:
+      DB_PATH: /data/stock.db
+      LISTEN_ADDR: 0.0.0.0:8080
+    networks:
+      default:
+        # nginx uses this name, so another stack's "api" on a shared network is never picked
+        aliases: [epicerie-api]
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - "127.0.0.1:${SHOP_PORT:-8081}:80"
+      - "127.0.0.1:${ADMIN_PORT:-8082}:8081"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  data:

@@ -13,6 +13,29 @@ browser --HTTPS--> nginx --+--> /var/www/epicerie        (static frontend)
 
 Replace `epicerie.example.com` with your domain everywhere.
 
+## Run with Docker Compose
+
+```sh
+cp -n api/.env.example .env   # then fill it in
+chmod 600 .env
+docker compose up -d --build
+docker compose exec api epicerie-api stock add red-bull 24 coca-cola 10
+```
+
+The shop listens on `127.0.0.1:8081` and the admin page on `127.0.0.1:8082`.
+Change them with `SHOP_PORT` and `ADMIN_PORT`. Put an HTTPS reverse proxy in
+front, one domain per port, and set `PUBLIC_URL` to the shop address. The proxy
+must send `X-Forwarded-For`, or all buyers share one rate limit.
+
+Variables come from the shell, then `.env`, then `api/.env`, in that order of
+precedence. Both files are optional.
+
+On Dokploy, set the variables in the Environment tab and add two domains on the
+`web` service: port 80 for the shop, port 8081 for the admin page.
+
+Only the API opens the SQLite database, which lives in the `data` volume. The
+volume survives `docker compose down`; `docker compose down -v` deletes it.
+
 ## Requirements
 
 - A server with `sudo` access
